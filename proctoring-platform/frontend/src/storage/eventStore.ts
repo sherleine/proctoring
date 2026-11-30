@@ -18,9 +18,6 @@ export interface LocalEvent {
   metadataJson: string;
   wav: Blob | null; 
   wavBytes: number;
-  video: Blob | null;
-  videoMimeType: string | null;
-  videoStartedAt: string | null;
   upload: UploadState;
   uploadAttempts: number;
   nextAttemptAt: number;
@@ -40,10 +37,28 @@ export class EventStore {
 
   static open(factory: IDBFactory = indexedDB): Promise<EventStore> {
     return new Promise((resolve, reject) => {
-      const request = factory.open(DB_NAME, 1);
-      request.onupgradeneeded = () => {
-        const store = request.result.createObjectStore(STORE, { keyPath: "eventId" });
-        store.createIndex("sessionId", "sessionId");
+      const request = factory.open(DB_NAME, 2);
+      request.onupgradeneeded = (e) => {
+        if (e.oldVersion < 1) {
+          const store = request.result.createObjectStore(STORE, { keyPath: "eventId" });
+          store.createIndex("sessionId", "sessionId");
+        }
+        if (e.oldVersion >= 1 && e.oldVersion < 2) {
+          // v2 is audio-only: drop video clips that earlier versions kept in the browser.
+          const cursorRequest = request.transaction!.objectStore(STORE).openCursor();
+          cursorRequest.onsuccess = () => {
+            const cursor = cursorRequest.result;
+            if (!cursor) return;
+            const record = cursor.value as Record<string, unknown>;
+            if ("video" in record || "videoMimeType" in record || "videoStartedAt" in record) {
+              delete record.video;
+              delete record.videoMimeType;
+              delete record.videoStartedAt;
+              cursor.update(record);
+            }
+            cursor.continue();
+          };
+        }
       };
       request.onsuccess = () => resolve(new EventStore(request.result));
       request.onerror = () => reject(new Error(`Local storage (IndexedDB) unavailable: ${request.error?.message}`));

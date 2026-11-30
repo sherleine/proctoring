@@ -14,7 +14,7 @@ def wav_bytes(samples: np.ndarray, sample_rate: int = SR, subtype: str = "PCM_16
 
 
 class FakeRedis:
-    """Just enough of redis.Redis for VoiceReferenceStore: get() and set(nx=, ex=). TTLs are recorded, not enforced."""
+    """Just enough of redis.Redis for VoiceReferenceStore: get(), set(nx=, ex=) and expire(). TTLs are recorded, not enforced."""
 
     def __init__(self):
         self.data: dict[str, str] = {}
@@ -29,4 +29,10 @@ class FakeRedis:
         self.data[key] = value
         if ex is not None:
             self.ttls[key] = ex
+        return True
+
+    def expire(self, key, seconds: int):
+        if key not in self.data:
+            return False
+        self.ttls[key] = seconds
         return True

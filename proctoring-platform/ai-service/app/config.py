@@ -55,7 +55,7 @@ class Settings(BaseSettings):
     # Turns on Swagger at /docs.
     debug_analyze_endpoint_enabled: bool = Field(False, alias="DEBUG_ANALYZE_ENDPOINT_ENABLED")
 
-    # How long a registered reference voice is kept in Redis.
+    # How long a registered reference voice is kept in Redis after the last verification request (sliding TTL).
     voice_reference_ttl_seconds: int = Field(7 * 24 * 3600, alias="VOICE_REFERENCE_TTL_SECONDS", gt=0)
 
     speaker_enabled: bool = Field(True, alias="SPEAKER_ENABLED")

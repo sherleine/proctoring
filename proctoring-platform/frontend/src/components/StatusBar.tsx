@@ -15,7 +15,6 @@ export function StatusBar({ state }: { state: ExamState }) {
   const vadLabel = { off: "Speech detection: off", loading: "Speech detection: loading model…", ready: "Speech detection: active", error: "Speech detection: failed" }[state.vad];
   return (
     <div className="badges">
-      <span className={`badge ${tone(state.camera)}`}>Camera: {deviceText[state.camera]}</span>
       <span className={`badge ${tone(state.microphone)}`}>Microphone: {deviceText[state.microphone]}</span>
       <span className={`badge ${state.vad === "ready" ? "ok" : state.vad === "error" ? "error" : "neutral"}`}>{vadLabel}</span>
       <span className={`badge ${streamTone}`}>{streamLabel}</span>

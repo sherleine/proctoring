@@ -9,8 +9,7 @@ import { backendChange } from "../recording/eventStatus";
 import { UploadQueue } from "../recording/uploadQueue";
 import { EventStore, type LocalEvent } from "../storage/eventStore";
 import type { EventStatusResponse, Session } from "../types/contracts";
-import { iso, randomKey } from "../utils/time";
-import { pickVideoMimeType, VideoClipRecorder } from "../video/videoClipRecorder";
+import { randomKey } from "../utils/time";
 
 export type Phase = "idle" | "starting" | "running" | "interrupted" | "ending" | "ended";
 export type DeviceState = "off" | "requesting" | "on" | "denied" | "unavailable" | "disconnected";
@@ -18,7 +17,6 @@ export type DeviceState = "off" | "requesting" | "on" | "denied" | "unavailable"
 export interface ExamState {
   phase: Phase;
   session: Session | null;
-  camera: DeviceState;
   microphone: DeviceState;
   vad: "off" | "loading" | "ready" | "error";
   level: { probability: number; rmsDbfs: number };
@@ -84,7 +82,7 @@ function tokenFor(sessionId: string): string | null {
 }
 
 const initial: ExamState = {
-  phase: "idle", session: null, camera: "off", microphone: "off", vad: "off", level: { probability: 0, rmsDbfs: -100 },
+  phase: "idle", session: null, microphone: "off", vad: "off", level: { probability: 0, rmsDbfs: -100 },
   speaking: false, detectorState: "IDLE", currentEventStartedAt: null, stream: "off", tabHidden: false, events: [], errors: [], notices: [],
   micLabel: null, micDevices: [], micId: "", recent: { peakDbfs: -100, peakProbability: 0 }, diag: emptyDiag,
 };
@@ -101,8 +99,6 @@ export function useExam() {
     queue: null as UploadQueue | null,
     media: null as MediaStream | null,
     pipeline: null as AudioPipeline | null,
-    video: null as VideoClipRecorder | null,
-    videoHold: null as object | null,
     updates: null as UpdateStream | null,
     session: null as StoredSession | null,
     sequence: 0,
@@ -223,45 +219,23 @@ export function useExam() {
       });
     } else if (msg.type === "speech-start") {
       const clipStartMs = r.pipeline!.epochOfSample(msg.clipStartSample);
-      r.videoHold = r.video?.beginClip(clipStartMs) ?? null;
       patch({ speaking: true, detectorState: "RECORDING", currentEventStartedAt: clipStartMs });
     } else if (msg.type === "context-state") {
       setDiag({ contextState: msg.state });
       if (msg.state !== "running" && msg.state !== "closed") addNotice(`Audio processing was ${msg.state} by the browser; resuming.`);
     } else if (msg.type === "event") {
       setState((s) => ({ ...s, diag: { ...s.diag, detected: s.diag.detected + 1 } }));
-      const hold = r.videoHold; // taken now: a split's next part may start before this clip is finished
-      r.videoHold = null;
       const sequenceNumber = r.sequence++;
       const session = r.session!.session;
       const work = (async () => {
         try {
-          // The audio event never waits more than 2 s for its (optional, local-only) video clip. A clip that
-          // finishes later (MediaRecorder can be slow under load) is attached to the stored event afterwards
-          // instead of being lost.
-          const clip = (r.video?.endClip(hold) ?? Promise.resolve(null)).catch(() => null);
-          let timedOut = false;
-          const video = await Promise.race([
-            clip,
-            new Promise<null>((resolve) => setTimeout(() => { timedOut = true; resolve(null); }, 2000)),
-          ]);
           const record = await buildEventRecord({
             event: msg.event, wav: msg.wav, sessionId: session.sessionId, sequenceNumber,
             epochOfSample: (s) => r.pipeline!.epochOfSample(s),
             vad: { startThreshold: config.vad.startThreshold, endThreshold: config.vad.endThreshold, modelName: config.vad.modelName },
-            video,
           });
           await r.queue!.enqueue(record);
           setState((s) => ({ ...s, diag: { ...s.diag, saved: s.diag.saved + 1 } }));
-          if (!video && timedOut) {
-            const late = await clip;
-            if (late && r.store) {
-              const next = await r.store.update(record.eventId, () => ({
-                video: late.blob, videoMimeType: late.mimeType, videoStartedAt: iso(late.startedAtEpochMs),
-              }));
-              if (next) upsert(next);
-            }
-          }
         } catch (err) {
           addError(`An event could not be saved: ${(err as Error).message}`);
         }
@@ -284,37 +258,27 @@ export function useExam() {
       await Promise.allSettled([...r.pending]);
       await r.pipeline.stop();
     }
-    r.video?.stop();
     r.media?.getTracks().forEach((t) => t.stop());
     r.pipeline = null;
-    r.video = null;
     r.media = null;
   }, []);
 
   const watchTracks = useCallback((media: MediaStream) => {
-    for (const track of media.getTracks()) {
-      if (track.kind === "audio") {
-        // "muted" = the browser/OS currently delivers no audio from this microphone (e.g. muted in Windows).
-        track.addEventListener("mute", () => { setDiag({ micMuted: true }); addNotice("The microphone stopped delivering audio (muted by the system or another program)."); });
-        track.addEventListener("unmute", () => setDiag({ micMuted: false }));
-      }
+    for (const track of media.getAudioTracks()) {
+      // "muted" = the browser/OS currently delivers no audio from this microphone (e.g. muted in Windows).
+      track.addEventListener("mute", () => { setDiag({ micMuted: true }); addNotice("The microphone stopped delivering audio (muted by the system or another program)."); });
+      track.addEventListener("unmute", () => setDiag({ micMuted: false }));
       track.addEventListener("ended", () => {
-        if (track.kind === "audio") {
-          patch({ microphone: "disconnected", speaking: false });
-          addError("The microphone was disconnected. Audio monitoring has stopped - reconnect it and resume the exam.");
-          void stopCapture().then(() => patch({ phase: "interrupted", camera: "off", vad: "off" }));
-        } else {
-          patch({ camera: "disconnected" });
-          addError("The camera was disconnected. Audio monitoring continues; video clips are no longer recorded.");
-          refs.current.video?.stop();
-        }
+        patch({ microphone: "disconnected", speaking: false });
+        addError("The microphone was disconnected. Audio monitoring has stopped - reconnect it and resume the exam.");
+        void stopCapture().then(() => patch({ phase: "interrupted", vad: "off" }));
       });
     }
   }, [addError, addNotice, patch, setDiag, stopCapture]);
 
   async function openDevices(): Promise<MediaStream> {
-    patch({ camera: "requesting", microphone: "requesting" });
-    if (!navigator.mediaDevices?.getUserMedia) throw new Error("This browser cannot access the camera and microphone. Use a current Chrome or Edge over http://localhost or https.");
+    patch({ microphone: "requesting" });
+    if (!navigator.mediaDevices?.getUserMedia) throw new Error("This browser cannot access the microphone. Use a current Chrome or Edge over http://localhost or https.");
     const processing = config.micAudioProcessing;
     const chosen = refs.current.chosenMic;
     const audio: MediaTrackConstraints = {
@@ -322,35 +286,22 @@ export function useExam() {
       ...(chosen ? { deviceId: { exact: chosen } } : {}),
     };
     try {
-      const media = await navigator.mediaDevices.getUserMedia({ audio, video: { width: 640, height: 480, frameRate: 15 } });
-      patch({ camera: "on", microphone: "on", micLabel: media.getAudioTracks()[0]?.label || "default microphone" });
+      // Audio only: the camera is never opened and no video is recorded.
+      const media = await navigator.mediaDevices.getUserMedia({ audio, video: false });
+      patch({ microphone: "on", micLabel: media.getAudioTracks()[0]?.label || "default microphone" });
       void refreshDevices();
       return media;
     } catch (err) {
       const name = (err as DOMException).name;
-      if (name === "NotAllowedError" || name === "SecurityError") {
-        patch({ camera: "denied", microphone: "denied" });
-        throw new Error("Camera and microphone access was denied. Allow both in the browser's site settings (the icon left of the address bar) and try again.");
+      patch({ microphone: name === "NotAllowedError" || name === "SecurityError" ? "denied" : "unavailable" });
+      if (name === "OverconstrainedError" && refs.current.chosenMic) {
+        refs.current.chosenMic = "";
+        patch({ micId: "" });
+        throw new Error("The selected microphone is no longer available. The default microphone is selected now - start again.");
       }
-      // The camera may be missing or busy: continue with audio only, clearly marked.
-      try {
-        const media = await navigator.mediaDevices.getUserMedia({ audio });
-        patch({ camera: "unavailable", microphone: "on", micLabel: media.getAudioTracks()[0]?.label || "default microphone" });
-        void refreshDevices();
-        addError("No camera could be opened (missing or used by another program). Audio monitoring works; no video clips are recorded.");
-        return media;
-      } catch (audioErr) {
-        const audioName = (audioErr as DOMException).name;
-        patch({ camera: "unavailable", microphone: audioName === "NotAllowedError" ? "denied" : "unavailable" });
-        if (audioName === "OverconstrainedError" && refs.current.chosenMic) {
-          refs.current.chosenMic = "";
-          patch({ micId: "" });
-          throw new Error("The selected microphone is no longer available. The default microphone is selected now - start again.");
-        }
-        throw new Error(audioName === "NotAllowedError"
-          ? "Microphone access was denied. The exam cannot be monitored without a microphone."
-          : "No microphone was found (or it is used by another program). Connect a microphone and try again.");
-      }
+      throw new Error(name === "NotAllowedError" || name === "SecurityError"
+        ? "Microphone access was denied. Allow it in the browser's site settings (the icon left of the address bar) and try again."
+        : "No microphone was found (or it is used by another program). Connect a microphone and try again.");
     }
   }
 
@@ -401,18 +352,13 @@ export function useExam() {
         patch({ vad: "error" });
         throw err;
       }
-      const mime = pickVideoMimeType();
-      if (media.getVideoTracks().length > 0 && mime) {
-        r.video = new VideoClipRecorder(media, mime);
-        r.video.start();
-      }
       patch({ phase: "running", vad: "ready" });
       setDiag({ ...emptyDiag, lastFrameAt: Date.now(), contextState: pipeline.contextState });
       r.lastFrameAt = Date.now();
     } catch (err) {
       await stopCapture();
       patch({ phase: r.session ? "interrupted" : "idle", vad: "off", speaking: false,
-        ...(devicesOpened ? { camera: "off" as const, microphone: "off" as const } : {}) });
+        ...(devicesOpened ? { microphone: "off" as const } : {}) });
       addError((err as Error).message);
     }
   }, [addError, onPipeline, patch, startUpdates, stopCapture, watchTracks]);
@@ -421,7 +367,7 @@ export function useExam() {
     const r = refs.current;
     patch({ phase: "ending" });
     await stopCapture(); // closes a speech event in progress and stores it
-    patch({ camera: "off", microphone: "off", vad: "off", speaking: false, currentEventStartedAt: null, level: { probability: 0, rmsDbfs: -100 } });
+    patch({ microphone: "off", vad: "off", speaking: false, currentEventStartedAt: null, level: { probability: 0, rmsDbfs: -100 } });
     if (r.session) {
       try {
         const session = await api.endSession(r.session.session.sessionId, r.session.token);
@@ -488,5 +434,5 @@ export function useExam() {
     return () => navigator.mediaDevices?.removeEventListener?.("devicechange", refreshDevices);
   }, [refreshDevices]);
 
-  return { state, start, end, newExam, retryUpload, selectMic, media: () => refs.current.media };
+  return { state, start, end, newExam, retryUpload, selectMic };
 }

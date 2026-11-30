@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo } from "react";
 import { describe } from "../recording/eventStatus";
 import type { LocalEvent } from "../storage/eventStore";
 import { formatClock } from "../utils/time";
@@ -11,10 +11,8 @@ function useObjectUrl(blob: Blob | null): string | null {
 }
 
 function EventRow({ event, now, onRetry }: { event: LocalEvent; now: number; onRetry: (id: string) => void }) {
-  const [showVideo, setShowVideo] = useState(false);
   const info = describe(event, now);
   const audioUrl = useObjectUrl(event.wav);
-  const videoUrl = useObjectUrl(showVideo ? event.video : null);
   const transcript = event.result?.transcription;
   return (
     <li className="event">
@@ -28,9 +26,7 @@ function EventRow({ event, now, onRetry }: { event: LocalEvent; now: number; onR
       {info.detail && <div className="small detail">{info.detail}</div>}
       <div className="playback">
         {audioUrl ? <audio src={audioUrl} controls preload="none" /> : <span className="small">Audio no longer kept in this browser</span>}
-        {event.video && <button className="link" onClick={() => setShowVideo((v) => !v)}>{showVideo ? "Hide video" : "Show video"}</button>}
       </div>
-      {videoUrl && <video className="clip" src={videoUrl} controls />}
       <ObservationList result={event.result} />
       {transcript?.available && transcript.text && <blockquote className="transcript">“{transcript.text}”</blockquote>}
     </li>

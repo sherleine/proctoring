@@ -1,5 +1,6 @@
-"""POST /voice/verify - multipart form (examid, emailid, voice file[, verbose]) -> {"valid", "reason"}
-(+ "result": the full AnalysisResult when verbose=true). The logic lives in app/services/VoiceVerifyService.py."""
+"""POST /voice/verify - multipart form (examid, emailid, voice audio file[, verbose]) ->
+{"valid", "status", "reason", "distinctVoices", "similarity", "threshold", "proctoringFlagged"}
+(+ "result": the full AnalysisResult when verbose=true). Audio only; call it periodically during the exam. The logic lives in app/services/VoiceVerifyService.py."""
 from fastapi import APIRouter, Form, HTTPException, Request, UploadFile
 
 from app.core.errors import (AudioToolMissingError, InvalidAudioError, PermanentEventError, ServiceUnavailableError,
@@ -14,6 +15,8 @@ router = APIRouter(prefix="/voice", tags=["voice"])
 async def verify(request: Request, examid: str = Form(...), emailid: str = Form(...),
                  voice: UploadFile = None,
                  verbose: bool = Form(False, description="Also return the full AnalysisResult under `result`")) -> dict:
+    if not examid.strip() or not emailid.strip():
+        raise HTTPException(422, "examid and emailid must not be blank")
     if voice is None:
         raise HTTPException(422, "voice file is required")
     raw = await voice.read()

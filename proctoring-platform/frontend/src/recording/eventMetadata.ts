@@ -3,7 +3,6 @@ import { validateWav } from "../audio/wav";
 import type { LocalEvent } from "../storage/eventStore";
 import type { EventMetadata } from "../types/contracts";
 import { iso } from "../utils/time";
-import type { VideoClip } from "../video/videoClipRecorder";
 
 export interface MetadataInput {
   event: Omit<DetectedEvent, "samples">;
@@ -12,7 +11,6 @@ export interface MetadataInput {
   sequenceNumber: number;
   epochOfSample: (sample: number) => number;
   vad: { startThreshold: number; endThreshold: number; modelName: string };
-  video: VideoClip | null;
   eventId?: string;
   nowMs?: number;
 }
@@ -52,9 +50,8 @@ export async function buildEventRecord(input: MetadataInput): Promise<LocalEvent
       noiseFloorDbfs: event.noiseFloorDbfs,
     },
     audio: { format: "wav", codec: "pcm_s16le", sampleRate: 16000, channels: 1, sizeBytes: wav.byteLength, sha256: await sha256Hex(wav) },
-    video: input.video
-      ? { recordedLocally: true, uploaded: false, format: "webm", codecs: input.video.mimeType.split("codecs=")[1] ?? "vp8", sizeBytes: input.video.blob.size }
-      : { recordedLocally: false, uploaded: false },
+    // Audio-only capture: no video is recorded. The field stays because the v1 metadata contract requires it.
+    video: { recordedLocally: false, uploaded: false },
   };
 
   return {
@@ -71,9 +68,6 @@ export async function buildEventRecord(input: MetadataInput): Promise<LocalEvent
     metadataJson: JSON.stringify(metadata),
     wav: new Blob([wav], { type: "audio/wav" }),
     wavBytes: wav.byteLength,
-    video: input.video?.blob ?? null,
-    videoMimeType: input.video?.mimeType ?? null,
-    videoStartedAt: input.video ? iso(input.video.startedAtEpochMs) : null,
     upload: "pending",
     uploadAttempts: 0,
     nextAttemptAt: 0,

@@ -61,16 +61,18 @@ def needs_conversion(data: bytes, filename: str) -> bool:
 
 
 def to_16k_mono_wav(data: bytes, filename: str) -> bytes:
-    """ffmpeg converts whatever was uploaded (wav of any rate/channels, mp3, mp4, mov, webm ...) into 16 kHz mono
-    PCM16 WAV. Raises FileNotFoundError when ffmpeg is not on PATH, ValueError when the file is not audio/video."""
+    """ffmpeg converts whatever was uploaded (wav of any rate/channels, mp3, m4a, ogg, webm ...) into 16 kHz mono
+    PCM16 WAV. Only the audio stream is kept: any video/subtitle/data stream in a container is dropped (-vn -sn -dn)
+    and never decoded. Raises FileNotFoundError when ffmpeg is not on PATH, ValueError when there is no audio."""
     suffix = Path(filename or "").suffix or ".bin"
     with tempfile.TemporaryDirectory() as tmp:
         src, dst = Path(tmp) / f"input{suffix}", Path(tmp) / "output.wav"
         src.write_bytes(data)
         try:
-            subprocess.run(["ffmpeg", "-y", "-i", str(src), "-ar", str(SAMPLE_RATE), "-ac", "1", "-f", "wav", str(dst)],
+            subprocess.run(["ffmpeg", "-y", "-i", str(src), "-vn", "-sn", "-dn", "-acodec", "pcm_s16le",
+                            "-ar", str(SAMPLE_RATE), "-ac", "1", "-f", "wav", str(dst)],
                            check=True, capture_output=True, timeout=120)
         except subprocess.CalledProcessError as exc:
             detail = exc.stderr.decode(errors="replace")[-500:] if exc.stderr else str(exc)
-            raise ValueError(f"Could not decode the uploaded file as audio/video: {detail}") from exc
+            raise ValueError(f"Could not decode audio from the uploaded file: {detail}") from exc
         return dst.read_bytes()
