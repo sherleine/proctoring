@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { EventList } from "../components/EventList";
 import { MicActivity, StatusBar } from "../components/StatusBar";
+import { WebcamPreview } from "../components/WebcamPreview";
 import { useExam } from "../hooks/useExam";
 import { describe } from "../recording/eventStatus";
 
 export function ExamPage() {
-  const { state, start, end, newExam, retryUpload, selectMic } = useExam();
+  const { state, start, end, newExam, retryUpload, selectMic, cameraStream } = useExam();
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
@@ -20,8 +21,9 @@ export function ExamPage() {
       <header>
         <h1>Online exam</h1>
         <p className="small">
-          While the exam runs, your microphone stays on (the camera is not used). Only the moments when speech is detected are saved,
-          as short audio clips (with a few seconds before the speech); nothing else is recorded or uploaded. Speech,
+          While the exam runs, your camera and microphone stay on. The camera is shown only as a live preview and is
+          never recorded. Only the moments when speech is detected are saved, as short audio clips (with a few seconds
+          before the speech); nothing else is recorded or uploaded. Speech,
           silence or noise are not treated as misconduct.
         </p>
       </header>
@@ -50,13 +52,16 @@ export function ExamPage() {
       {state.phase === "ended" && <p className="notice">The exam has ended. Results of the last clips may still arrive below.</p>}
 
       <StatusBar state={state} />
-      <div className="live-side">
-        <MicActivity state={state} />
-        <div className="latest">
-          <h3>Last event</h3>
-          {lastEvent ? (
-            <p className="small">Event {lastEvent.sequenceNumber + 1} finalized at {new Date(lastEvent.endedAt).toLocaleTimeString()} ({lastEvent.durationSeconds.toFixed(1)} s) - {describe(lastEvent, now).label.toLowerCase()}</p>
-          ) : <p className="small">No speech event yet.</p>}
+      <div className="live">
+        <WebcamPreview stream={cameraStream()} camera={state.camera} />
+        <div className="live-side">
+          <MicActivity state={state} />
+          <div className="latest">
+            <h3>Last event</h3>
+            {lastEvent ? (
+              <p className="small">Event {lastEvent.sequenceNumber + 1} finalized at {new Date(lastEvent.endedAt).toLocaleTimeString()} ({lastEvent.durationSeconds.toFixed(1)} s) - {describe(lastEvent, now).label.toLowerCase()}</p>
+            ) : <p className="small">No speech event yet.</p>}
+          </div>
         </div>
       </div>
 

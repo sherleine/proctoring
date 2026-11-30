@@ -1,4 +1,6 @@
 // Orchestrates one exam: devices -> session -> speech detection -> events -> uploads -> live results.
+// Two independent streams: the microphone (audio only) feeds speech detection and the audio clips; the camera
+// (video only) feeds the on-page preview and nothing else. No video is ever recorded, sampled or uploaded.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiClient, ApiError } from "../api/client";
 import { UpdateStream, type StreamState } from "../api/sse";
@@ -17,6 +19,8 @@ export type DeviceState = "off" | "requesting" | "on" | "denied" | "unavailable"
 export interface ExamState {
   phase: Phase;
   session: Session | null;
+  /** Live preview only - the camera stream is never recorded, sampled or uploaded. */
+  camera: DeviceState;
   microphone: DeviceState;
   vad: "off" | "loading" | "ready" | "error";
   level: { probability: number; rmsDbfs: number };
@@ -82,7 +86,7 @@ function tokenFor(sessionId: string): string | null {
 }
 
 const initial: ExamState = {
-  phase: "idle", session: null, microphone: "off", vad: "off", level: { probability: 0, rmsDbfs: -100 },
+  phase: "idle", session: null, camera: "off", microphone: "off", vad: "off", level: { probability: 0, rmsDbfs: -100 },
   speaking: false, detectorState: "IDLE", currentEventStartedAt: null, stream: "off", tabHidden: false, events: [], errors: [], notices: [],
   micLabel: null, micDevices: [], micId: "", recent: { peakDbfs: -100, peakProbability: 0 }, diag: emptyDiag,
 };
@@ -97,7 +101,8 @@ export function useExam() {
   const refs = useRef({
     store: null as EventStore | null,
     queue: null as UploadQueue | null,
-    media: null as MediaStream | null,
+    media: null as MediaStream | null, // microphone only (audio tracks) - the only stream the audio pipeline sees
+    camera: null as MediaStream | null, // camera only (video tracks) - shown in the preview, never recorded
     pipeline: null as AudioPipeline | null,
     updates: null as UpdateStream | null,
     session: null as StoredSession | null,
@@ -259,8 +264,10 @@ export function useExam() {
       await r.pipeline.stop();
     }
     r.media?.getTracks().forEach((t) => t.stop());
+    r.camera?.getTracks().forEach((t) => t.stop());
     r.pipeline = null;
     r.media = null;
+    r.camera = null;
   }, []);
 
   const watchTracks = useCallback((media: MediaStream) => {
@@ -271,14 +278,42 @@ export function useExam() {
       track.addEventListener("ended", () => {
         patch({ microphone: "disconnected", speaking: false });
         addError("The microphone was disconnected. Audio monitoring has stopped - reconnect it and resume the exam.");
-        void stopCapture().then(() => patch({ phase: "interrupted", vad: "off" }));
+        void stopCapture().then(() => patch({ phase: "interrupted", camera: "off", vad: "off" }));
       });
     }
   }, [addError, addNotice, patch, setDiag, stopCapture]);
 
-  async function openDevices(): Promise<MediaStream> {
+  /** Camera for the live preview only: a separate, video-only stream (audio: false) that is never recorded,
+   * sampled or uploaded. A missing or refused camera does not stop the exam - audio monitoring continues. */
+  async function openCamera(): Promise<MediaStream | null> {
+    patch({ camera: "requesting" });
+    try {
+      const camera = await navigator.mediaDevices.getUserMedia({ audio: false, video: { width: 640, height: 480, frameRate: 15 } });
+      for (const track of camera.getVideoTracks()) {
+        track.addEventListener("ended", () => {
+          if (refs.current.camera !== camera) return; // stopped on purpose (exam ended / restarted)
+          refs.current.camera = null;
+          patch({ camera: "disconnected" });
+          addNotice("The camera was disconnected - the preview is off. Audio monitoring continues.");
+        });
+      }
+      patch({ camera: "on" });
+      return camera;
+    } catch (err) {
+      const name = (err as DOMException).name;
+      const denied = name === "NotAllowedError" || name === "SecurityError";
+      patch({ camera: denied ? "denied" : "unavailable" });
+      addError(denied
+        ? "Camera access was denied, so there is no camera preview. Allow the camera in the browser's site settings (the icon left of the address bar) and resume. Audio monitoring works."
+        : "No camera could be opened (missing or used by another program), so there is no camera preview. Audio monitoring works.");
+      return null;
+    }
+  }
+
+  /** Microphone: a separate, audio-only stream (video: false). This is the only stream the speech detector and
+   * the event clips are built from. */
+  async function openMicrophone(): Promise<MediaStream> {
     patch({ microphone: "requesting" });
-    if (!navigator.mediaDevices?.getUserMedia) throw new Error("This browser cannot access the microphone. Use a current Chrome or Edge over http://localhost or https.");
     const processing = config.micAudioProcessing;
     const chosen = refs.current.chosenMic;
     const audio: MediaTrackConstraints = {
@@ -286,7 +321,6 @@ export function useExam() {
       ...(chosen ? { deviceId: { exact: chosen } } : {}),
     };
     try {
-      // Audio only: the camera is never opened and no video is recorded.
       const media = await navigator.mediaDevices.getUserMedia({ audio, video: false });
       patch({ microphone: "on", micLabel: media.getAudioTracks()[0]?.label || "default microphone" });
       void refreshDevices();
@@ -312,10 +346,12 @@ export function useExam() {
     patch({ phase: "starting", errors: [], vad: "loading" });
     let devicesOpened = false;
     try {
-      const media = await openDevices();
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error("This browser cannot access the camera and microphone. Use a current Chrome or Edge over http://localhost or https.");
+      const media = await openMicrophone(); // required: no microphone, no exam
       devicesOpened = true;
       r.media = media;
       watchTracks(media);
+      r.camera = await openCamera(); // optional: preview only
 
       if (!r.session || r.session.session.status === "ended") {
         const key = randomKey();
@@ -358,7 +394,7 @@ export function useExam() {
     } catch (err) {
       await stopCapture();
       patch({ phase: r.session ? "interrupted" : "idle", vad: "off", speaking: false,
-        ...(devicesOpened ? { microphone: "off" as const } : {}) });
+        ...(devicesOpened ? { camera: "off" as const, microphone: "off" as const } : {}) });
       addError((err as Error).message);
     }
   }, [addError, onPipeline, patch, startUpdates, stopCapture, watchTracks]);
@@ -367,7 +403,7 @@ export function useExam() {
     const r = refs.current;
     patch({ phase: "ending" });
     await stopCapture(); // closes a speech event in progress and stores it
-    patch({ microphone: "off", vad: "off", speaking: false, currentEventStartedAt: null, level: { probability: 0, rmsDbfs: -100 } });
+    patch({ camera: "off", microphone: "off", vad: "off", speaking: false, currentEventStartedAt: null, level: { probability: 0, rmsDbfs: -100 } });
     if (r.session) {
       try {
         const session = await api.endSession(r.session.session.sessionId, r.session.token);
@@ -434,5 +470,5 @@ export function useExam() {
     return () => navigator.mediaDevices?.removeEventListener?.("devicechange", refreshDevices);
   }, [refreshDevices]);
 
-  return { state, start, end, newExam, retryUpload, selectMic };
+  return { state, start, end, newExam, retryUpload, selectMic, cameraStream: () => refs.current.camera };
 }
