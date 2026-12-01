@@ -8,20 +8,19 @@ import threading
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from app import router
-from app.clients.llm_client import get_llm_client
+from app.clients.audio_store_client import AudioStore
 from app.clients.redis_client import get_redis_streams
 from app.config import Settings, get_settings
+from app.core.diarization import DiarizationConfig, DiarizationModel
 from app.core.logging import configure_logging
-from app.services.AudioLoaderService import AudioStore
-from app.services.EventWorkerService import EventWorker, default_consumer_name
+from app.core.speaker_embedding import SpeakerEmbeddingModel
+from app.core.vad import VadModel
 from app.services.DetectionRulesService import RulesConfig, ScoreScale
-from app.services.DiarizationService import DiarizationConfig, DiarizationService
+from app.services.EventWorkerService import EventWorker, default_consumer_name
 from app.services.ProcessingPipelineService import ProcessingPipeline
-from app.services.SpeakerService import SpeakerService
-from app.services.TranscriptionService import TranscriptionService
-from app.services.VadService import VadService
 from app.services.VoiceReferenceStoreService import VoiceReferenceStore
 
 log = logging.getLogger("app")
@@ -33,15 +32,12 @@ class Runtime:
     def __init__(self, settings: Settings):
         self.streams = get_redis_streams()
         self.store = AudioStore(settings.audio_root)
-        self.vad = VadService(settings.vad_threshold)
-        self.transcriber = TranscriptionService(settings.whisper_model, settings.whisper_device,
-                                                settings.whisper_compute_type, settings.language,
-                                                workers=settings.worker_concurrency,
-                                                task=settings.whisper_task) if settings.transcription_enabled else None
-        self.speaker = SpeakerService(settings.speaker_model_file, num_threads=settings.speaker_threads) \
+        self.vad = VadModel(settings.vad_threshold)
+        self.speaker = SpeakerEmbeddingModel(settings.speaker_model_file, num_threads=settings.speaker_threads) \
             if settings.speaker_enabled else None
-        self.diarizer = DiarizationService(
+        self.diarizer = DiarizationModel(
             DiarizationConfig(model=settings.diarization_model, revision=settings.diarization_revision,
+                              mode=settings.diarization_mode,
                               cache_dir=settings.hf_home_dir, offline=settings.hf_hub_offline,
                               threads=settings.diarization_threads,
                               min_speaker_seconds=settings.diarization_min_speaker_seconds,
@@ -49,17 +45,16 @@ class Runtime:
                               min_overlap_seconds=settings.diarization_min_overlap_seconds),
             token=settings.hf_token.get_secret_value() if settings.hf_token else None,
         ) if settings.diarization_enabled else None
-        self.llm = get_llm_client()
         self.rules = RulesConfig(overlap_min_seconds=settings.overlap_min_seconds, multiple_from_overlap=settings.multiple_from_overlap,
                                  background_level_db=settings.background_level_db,
-                                 assistance_min_indicators=settings.assistance_min_indicators,
-                                 assistance_require_transcript=settings.assistance_require_transcript,
                                  min_voice_seconds=settings.speaker_min_segment_seconds)
-        self.scale = ScoreScale(same=settings.speaker_same_threshold, different=settings.speaker_different_threshold)
-        self.voice_reference_store = VoiceReferenceStore(self.streams.client, settings.voice_reference_ttl_seconds)
+        self.scale = ScoreScale(same=settings.speaker_same_threshold, different=settings.speaker_different_threshold,
+                                confident_seconds=settings.speaker_confident_voice_seconds)
+        self.voice_reference_store = VoiceReferenceStore(self.streams.client, settings.voice_reference_ttl_seconds,
+                                                         settings.voice_recent_window_seconds)
         self.pipeline = ProcessingPipeline(
-            self.store, self.vad, self.transcriber, self.speaker, self.diarizer, settings.diarization_min_speech_seconds,
-            self.rules, self.scale, llm=self.llm)
+            self.store, self.vad, self.speaker, self.diarizer, settings.diarization_min_speech_seconds,
+            self.rules, self.scale)
         base = settings.consumer_name or default_consumer_name()
         self.workers = [EventWorker(self.streams, self.pipeline,
                                     base if settings.worker_concurrency == 1 else f"{base}-{i + 1}",
@@ -79,8 +74,6 @@ class Runtime:
                 self.speaker.load()
             if self.diarizer:
                 self.diarizer.load()
-            if self.transcriber:
-                self.transcriber.load()
         except Exception as exc:  # the API stays up; /health/ready reports the reason
             self.model_error = f"Model loading failed ({type(exc).__name__})"
             log.exception("Model loading failed; the worker will not start")
@@ -105,14 +98,10 @@ async def lifespan(app: FastAPI):
         "redis": settings.redis_connection, "redisAuth": settings.redis_password is not None,
         "eventsStream": settings.events_stream, "resultsStream": settings.results_stream,
         "group": settings.consumer_group, "workers": [w.consumer for w in runtime.workers],
-        "transcription": settings.transcription_enabled,
         "voiceComparison": settings.speaker_enabled,
         "diarization": settings.diarization_enabled, "hfOffline": settings.hf_hub_offline,
-        "whisperModel": settings.whisper_model if settings.transcription_enabled else None, "whisperDevice": settings.whisper_device,
-        "computeType": settings.whisper_compute_type, "whisperTask": settings.whisper_task,
-        "language": settings.language or "auto", "escalation": settings.escalation_enabled,
         "audioStoreAvailable": runtime.store.is_available(),
-        "swaggerDocs": settings.debug_analyze_endpoint_enabled})
+        "swaggerDocs": settings.swagger_docs_enabled})
     app.state.runtime = runtime
     runtime.start()
     yield
@@ -120,7 +109,10 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Proctoring AI service", version="1.0.0", lifespan=lifespan,
-             docs_url="/docs" if get_settings().debug_analyze_endpoint_enabled else None, redoc_url=None)
+             docs_url="/docs" if get_settings().swagger_docs_enabled else None, redoc_url=None)
+# The exam page (another origin) calls GET/POST /voice/* directly from the browser.
+app.add_middleware(CORSMiddleware, allow_origins=get_settings().cors_origin_list, allow_methods=["GET", "POST"],
+                   allow_headers=["*"])
 app.include_router(router)
 
 

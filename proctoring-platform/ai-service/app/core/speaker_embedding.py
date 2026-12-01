@@ -12,7 +12,7 @@ from app.utils.audio_utils import SAMPLE_RATE
 log = logging.getLogger(__name__)
 
 
-class SpeakerService:
+class SpeakerEmbeddingModel:
     def __init__(self, model_path: Path, num_threads: int = 2):
         self.model_path = Path(model_path)
         self.num_threads = num_threads

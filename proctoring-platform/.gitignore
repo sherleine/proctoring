@@ -8,12 +8,13 @@ __pycache__/
 bin/
 obj/
 *.db
-data/
+# Local data (recordings, database). The contents are ignored, not the folders, so the exception below can apply.
+**/data/*
 test-results/
 playwright-report/
-# Processing service: downloaded models and local data
+# Processing service: downloaded models. Its data/contracts (stream schemas read at runtime) IS committed.
 ai-service/models/
-ai-service/data/
+!ai-service/data/contracts/
 # Service-specific settings (templates are .env.example)
 **/.env
 # run-all.ps1: logs and the PIDs of the services it started

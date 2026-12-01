@@ -283,7 +283,7 @@ function Test-Prerequisites {
         Write-Warn2 "Root .env sets QUEUE_PROVIDER=local-directory; this script runs the backend with QUEUE_PROVIDER=redis-streams."
     }
     if (-not (Test-Path (Join-Path $FrontendDir ".env"))) { Write-Ok "frontend/.env not present - frontend defaults apply (API http://localhost:5080)" }
-    if (-not (Test-Path (Join-Path $AiDir ".env"))) { Write-Ok "ai-service/.env not present - AI defaults apply (transcription off)" }
+    if (-not (Test-Path (Join-Path $AiDir ".env"))) { Write-Ok "ai-service/.env not present - AI defaults apply" }
 
     if ($problems.Count -gt 0) {
         foreach ($p in $problems) { Write-Host "    XX  $p" -ForegroundColor Red }
@@ -336,6 +336,7 @@ function Invoke-Start {
         REDIS_CONNECTION     = "localhost:$RedisPort"
         AUDIO_STORE_PATH     = $AudioStore
         OPENBLAS_NUM_THREADS = "4"
+        CORS_ORIGINS         = "http://localhost:$FrontendPort"
     }
     $ai = Start-ServiceProcess "ai" $AiPython @("-m", "uvicorn", "main:app", "--host", "127.0.0.1", "--port", "$AiPort") $AiDir $aiEnv
     Wait-Until "ai" $ai { (Get-HttpStatus "http://127.0.0.1:$AiPort/health/ready") -eq 200 } $TimeoutSeconds
@@ -348,6 +349,7 @@ function Invoke-Start {
     Write-Step "Starting frontend (vite dev server)"
     $feEnv = @{}
     if ($BackendPort -ne 5080) { $feEnv["VITE_API_BASE_URL"] = "http://localhost:$BackendPort" }
+    if ($AiPort -ne 8090) { $feEnv["VITE_AI_BASE_URL"] = "http://localhost:$AiPort" }
     $frontend = Start-ServiceProcess "frontend" (Get-Command npm.cmd).Source @("run", "dev", "--", "--port", "$FrontendPort", "--strictPort") $FrontendDir $feEnv
     Wait-Until "frontend" $frontend { (Get-HttpStatus "http://localhost:$FrontendPort/") -eq 200 } 120
     Write-Ok "Frontend ready - $($Urls.frontend)"

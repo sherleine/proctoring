@@ -1,51 +1,50 @@
-"""The full analysis of one clip: VAD -> diarization -> CAM++ voices -> ASR -> Tier 1 observations -> Tier 2 review."""
+"""The full analysis of one clip: Silero VAD -> pyannote diarization -> CAM++ voices -> Tier 1 observations. Audio only.
+
+There is no speech-to-text and no LLM review. The analysis-result contract still requires "transcription" (and
+allows "aiReview"), so both are published with fixed "not run" values; the backend and frontend need no change."""
 import logging
 import time
 
-import numpy as np
-
-from app.clients.llm_client import LlmClient
+from app.clients.audio_store_client import AudioStore
+from app.core.diarization import DiarizationModel, DiarizationResult
+from app.core.speaker_embedding import SpeakerEmbeddingModel
+from app.core.vad import VadModel
 from app.schemas.AnalysisResultSchema import (AiReview, AnalysisResult, AudioInfo, DiarizationStage, SpeechStage, Span,
-                                              TranscriptionStage, TranscriptSegment)
+                                              TranscriptionStage)
 from app.schemas.AudioEventSchema import AudioEventMessage
-from app.services import AnalysisService, DetectionRulesService, LlmReviewService
-from app.services.AudioLoaderService import AudioStore, decode_wav
-from app.services.DiarizationService import DiarizationResult, DiarizationService
-from app.services.SpeakerService import SpeakerService
-from app.services.TranscriptionService import TranscriptionService
-from app.services.VadService import VadService
+from app.services import DetectionRulesService, FindingsService
 from app.utils import audio_utils
 from app.utils.audio_utils import SAMPLE_RATE, slice_spans
 
 log = logging.getLogger(__name__)
 
+TRANSCRIPTION_NOT_RUN = "Not part of this service: audio-only analysis (no speech-to-text)"
+AI_REVIEW_NOT_RUN = "Not part of this service: audio-only analysis (no LLM review)"
+
 
 class ProcessingPipeline:
-    def __init__(self, store: AudioStore, vad: VadService, transcriber: TranscriptionService | None,
-                 speaker: SpeakerService | None = None, diarizer: DiarizationService | None = None,
-                 diarization_min_speech_seconds: float = 1.0, rules: DetectionRulesService.RulesConfig | None = None,
-                 scale: DetectionRulesService.ScoreScale | None = None, llm: LlmClient | None = None):
+    def __init__(self, store: AudioStore, vad: VadModel, speaker: SpeakerEmbeddingModel | None = None,
+                 diarizer: DiarizationModel | None = None, diarization_min_speech_seconds: float = 1.0,
+                 rules: DetectionRulesService.RulesConfig | None = None,
+                 scale: DetectionRulesService.ScoreScale | None = None):
         self.store = store
         self.vad = vad
-        self.transcriber = transcriber
         self.speaker = speaker
         self.diarizer = diarizer
         self.diarization_min_speech_seconds = diarization_min_speech_seconds
         self.rules = rules or DetectionRulesService.RulesConfig()
         self.scale = scale or DetectionRulesService.ScoreScale()
-        self.llm = llm  # None: Tier 2 escalation is off
 
     def process(self, message: AudioEventMessage) -> AnalysisResult:
         """Redis worker path: reads the clip from the audio store, then analyses it."""
-        wav_bytes = self.store.read(message.audioRef)
-        return self.analyse(wav_bytes, message.sessionId, message.eventId, message.candidateId)[0]
+        ref = message.audioRef
+        wav_bytes = self.store.read(ref.key or "", ref.sizeBytes, ref.sha256)
+        return self.analyse(wav_bytes, message.sessionId, message.eventId, message.candidateId)
 
-    def analyse(self, wav_bytes: bytes, session_id: str, event_id: str,
-                candidate_id: str) -> tuple[AnalysisResult, np.ndarray | None]:
-        """Analyses in-memory WAV bytes. Also returns the main speaker's CAM++ embedding (None when no main voice
-        was long enough to embed), which /voice/verify matches against the registered reference voice."""
+    def analyse(self, wav_bytes: bytes, session_id: str, event_id: str, candidate_id: str) -> AnalysisResult:
+        """Analyses in-memory WAV bytes."""
         started = time.perf_counter()
-        audio = decode_wav(wav_bytes)
+        audio = audio_utils.decode_wav(wav_bytes)
         samples = audio.samples
         rms, peak = audio_utils.rms_dbfs(samples), audio_utils.peak_dbfs(samples)
         clipped = audio_utils.clipped_ratio(samples)
@@ -53,52 +52,35 @@ class ProcessingPipeline:
 
         vad = self.vad.detect(model_input)
         diarization_stage, diarization = self._diarize(model_input, vad)
-        transcription = self.transcriber.transcribe(model_input) if vad.verified and self.transcriber else None
         observations = [DetectionRulesService.speech_observation(session_id, event_id, vad, audio.duration_seconds,
                                                                  "Silero VAD", self.vad.model_id)]
-        main_embedding = None
         if diarization is not None and diarization.speakers:
-            speaker_observations, main_embedding = self._analyse_speakers(session_id, event_id, model_input,
-                                                                          diarization, diarization_stage, transcription)
-            observations += speaker_observations
-        findings = AnalysisService.analyse(vad, transcription, rms, peak, clipped, gain_db)
-        ai_review = self._escalate(diarization, diarization_stage, transcription, observations)
-
-        if self.transcriber is None:
-            transcription_stage = TranscriptionStage(available=False, reason="Transcription is disabled (TRANSCRIPTION_ENABLED=false)")
-        elif transcription is None:
-            transcription_stage = TranscriptionStage(available=False, reason="No speech verified; transcription skipped")
-        else:
-            transcription_stage = TranscriptionStage(
-                available=True, language=transcription.language,
-                languageProbability=transcription.language_probability, text=transcription.text,
-                segments=[TranscriptSegment(start=s.start, end=s.end, text=s.text, avgLogprob=s.avg_logprob,
-                                            noSpeechProb=s.no_speech_prob) for s in transcription.segments])
+            observations += self._analyse_speakers(session_id, event_id, model_input, diarization, diarization_stage)
+        findings = FindingsService.analyse(vad, rms, peak, clipped, gain_db)
 
         result = AnalysisResult(
             eventId=event_id, sessionId=session_id, candidateId=candidate_id,
             status="completed",
             processingMs=round((time.perf_counter() - started) * 1000, 1),
-            models={"vad": self.vad.model_id, "asr": self.transcriber.model_id if transcription else None,
+            models={"vad": self.vad.model_id,
                     "diarization": self.diarizer.model_id if diarization is not None else None},
             audio=AudioInfo(durationSeconds=round(audio.duration_seconds, 3), sampleRate=audio.sample_rate,
                             rmsDbfs=rms, peakDbfs=peak),
             speech=SpeechStage(available=True, verified=vad.verified, speechSeconds=vad.speech_seconds,
                                speechRatio=vad.speech_ratio, segments=[Span(start=s, end=e) for s, e in vad.segments]),
-            transcription=transcription_stage,
+            transcription=TranscriptionStage(available=False, reason=TRANSCRIPTION_NOT_RUN),
             diarization=diarization_stage,
             findings=findings,
             observations=observations,
-            aiReview=AiReview(**ai_review),
+            aiReview=AiReview(attempted=False, reason=AI_REVIEW_NOT_RUN),
         )
         log.info("Event analysed", extra={"eventId": event_id, "sessionId": session_id,
                                            "speechVerified": vad.verified, "speechSeconds": vad.speech_seconds,
-                                           "transcriptChars": len(transcription.text) if transcription else 0,
                                            "speakers": diarization.speaker_count if diarization else None,
                                            "overlapSeconds": diarization.overlap_seconds if diarization else None,
                                            "observations": [o["observationType"] for o in observations],
                                            "processingMs": result.processingMs})
-        return result, main_embedding
+        return result
 
     def _diarize(self, samples, vad) -> tuple[DiarizationStage, DiarizationResult | None]:
         if self.diarizer is None:
@@ -114,10 +96,9 @@ class ProcessingPipeline:
             speakers=[sp.to_dict() for sp in d.speakers]), d
 
     def _analyse_speakers(self, session_id: str, event_id: str, samples, diarization: DiarizationResult,
-                          stage: DiarizationStage, transcription) -> tuple[list[dict], np.ndarray | None]:
+                          stage: DiarizationStage) -> list[dict]:
         """Diarized speakers -> one CAM++ embedding each (non-overlapping speech only) -> compared with each other ->
-        roles -> clip-level observation rules. Speakers stay anonymous. Returns (observations, main speaker's
-        embedding or None)."""
+        roles -> clip-level observation rules. Speakers stay anonymous."""
         views, embeddings = [], {}
         for sp in diarization.speakers:
             audio = slice_spans(samples, sp.exclusive)
@@ -139,32 +120,7 @@ class ProcessingPipeline:
         stage.speakers = [{**s, "role": by_label[s["speaker"]].role, "main": by_label[s["speaker"]].main}
                           for s in stage.speakers]
         stage.distinctVoices = DetectionRulesService.distinct_voices(views, pair_similarity, self.scale, main)
-        main_embedding = embeddings.get(main.label) if main is not None else None
-        observations = DetectionRulesService.clip_observations(
-            session_id, event_id, views, main, diarization.overlaps, pair_similarity,
-            transcription.segments if transcription else None, self.scale, self.rules,
+        return DetectionRulesService.clip_observations(
+            session_id, event_id, views, main, diarization.overlaps, pair_similarity, self.scale, self.rules,
             model_name="pyannote segmentation + CAM++",
             model_version=f"{self.diarizer.model_id}; {self.speaker.model_id if self.speaker else 'no voice model'}")
-        return observations, main_embedding
-
-    def _escalate(self, diarization: DiarizationResult | None, diarization_stage: DiarizationStage, transcription,
-                  observations: list[dict]) -> dict:
-        """Tier 2 on every transcribed clip; "attempted": false comes with the reason it was skipped."""
-        if self.llm is None:
-            return {"attempted": False, "reason": "Tier 2 escalation is disabled (ESCALATION_ENABLED=false)"}
-        if transcription is None:
-            return {"attempted": False, "reason": "No speech verified in this clip, so there is no transcript to review"}
-        if diarization is not None:
-            role_by_label = {s["speaker"]: s.get("role", "uncertain") for s in diarization_stage.speakers}
-            tagged = LlmReviewService.tag_transcript(transcription.segments, diarization.turns, role_by_label)
-            diarization_summary = {"speakerCount": diarization.speaker_count,
-                                   "overlapSeconds": diarization.overlap_seconds,
-                                   "distinctVoices": diarization_stage.distinctVoices}
-        else:
-            # not diarized: every line is "uncertain", and the LLM is told why
-            tagged = LlmReviewService.tag_transcript(transcription.segments, [], {})
-            diarization_summary = {"speakerCount": None, "overlapSeconds": None, "distinctVoices": None,
-                                   "notDiarized": diarization_stage.reason}
-        return LlmReviewService.review_clip(
-            tagged_segments=tagged, observation_types=[o["observationType"] for o in observations],
-            diarization_summary=diarization_summary, llm=self.llm)

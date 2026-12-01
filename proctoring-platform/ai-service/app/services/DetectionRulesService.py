@@ -1,7 +1,6 @@
 """Tier 1 rules: speaker roles, distinct voices and the clip-level observations."""
 from __future__ import annotations
 
-import re
 import uuid
 from dataclasses import dataclass
 
@@ -21,10 +20,19 @@ class ScoreScale:
     same: float = 0.4028
     different: float = 0.3188
     different_median: float = 0.1136  # median similarity of two different speakers (calibration data)
+    # Short voices give noisy embeddings: the same person can score anywhere from ~0.2 to 0.4 against the enrolled
+    # reference on 2 s of speech, which overlaps the scores of a different person. So a voice shorter than
+    # `confident_seconds` can still be a match, but is never declared a mismatch (it is inconclusive instead).
+    confident_seconds: float = 3.0
 
     def __post_init__(self) -> None:
         if not -1.0 <= self.different < self.same <= 1.0:
             raise ValueError("voice thresholds must satisfy -1 <= different < same <= 1")
+
+    def different_for(self, voice_seconds: float) -> float | None:
+        """Similarity at or below which a voice of this length is clearly a different voice; None when the voice is
+        too short to ever call it different."""
+        return self.different if voice_seconds >= self.confident_seconds else None
 
     def distinct_confidence(self, similarity: float) -> float:
         """0.5 at the 'different' threshold, 1.0 at the typical similarity of two different speakers."""
@@ -34,22 +42,11 @@ class ScoreScale:
 
 @dataclass(frozen=True)
 class RulesConfig:
-    """Thresholds of the clip-level rules (settings OVERLAP_MIN_SECONDS, BACKGROUND_LEVEL_DB, ASSISTANCE_*)."""
+    """Thresholds of the clip-level rules (settings OVERLAP_MIN_SECONDS, MULTIPLE_FROM_OVERLAP, BACKGROUND_LEVEL_DB)."""
     overlap_min_seconds: float = 1.0       # total overlap needed for OVERLAPPING_SPEECH_DETECTED
     multiple_from_overlap: bool = True     # overlap alone supports MULTIPLE_SPEAKERS_DETECTED (two people at once)
     background_level_db: float = 10.0      # a non-main speaker this much quieter than the main speaker = background
-    assistance_min_indicators: int = 2
-    assistance_require_transcript: bool = True  # voice-only evidence never becomes "assistance"
     min_voice_seconds: float = 1.5         # non-overlapping speech needed before a speaker's voice is compared
-
-
-# English phrases that suggest someone is giving answers or instructions. Only used when the optional transcription
-# is enabled; a match alone never creates an observation.
-ASSISTANCE_PATTERNS = [
-    r"\bthe answer (is|was)\b", r"\b(correct|right) answer\b", r"\b(option|answer|choice) [a-e]\b",
-    r"\b(choose|pick|select|tick|mark) [a-e]\b", r"\bquestion (number )?\d+\b", r"\bnumber \d+ is\b",
-    r"\bwrite (down|this)\b", r"\btype (in|this)\b", r"\bit'?s [a-e]\b",
-]
 
 
 @dataclass
@@ -174,10 +171,10 @@ def distinct_voices(views: list[SpeakerView], pair_similarity: dict[tuple[str, s
 
 def clip_observations(session_id: str, event_id: str, views: list[SpeakerView], main: SpeakerView | None,
                       overlaps: list[tuple[float, float]], pair_similarity: dict[tuple[str, str], float],
-                      transcript_segments: list | None, scale: ScoreScale, cfg: RulesConfig,
+                      scale: ScoreScale, cfg: RulesConfig,
                       model_name: str, model_version: str) -> list[dict]:
-    """MULTIPLE_SPEAKERS_DETECTED, OVERLAPPING_SPEECH_DETECTED, BACKGROUND_CONVERSATION_DETECTED and
-    POSSIBLE_EXTERNAL_ASSISTANCE for one diarized clip (each at most once per subject)."""
+    """MULTIPLE_SPEAKERS_DETECTED, OVERLAPPING_SPEECH_DETECTED and BACKGROUND_CONVERSATION_DETECTED for one
+    diarized clip (each at most once per subject)."""
     out: list[dict] = []
     thresholds = {"same": scale.same, "different": scale.different, "overlapMinSeconds": cfg.overlap_min_seconds,
                   "backgroundLevelDb": cfg.background_level_db}
@@ -228,26 +225,6 @@ def clip_observations(session_id: str, event_id: str, views: list[SpeakerView], 
                           "note": "A quieter second voice, e.g. people talking in the background. Not a determination of misconduct."},
                          model_name, model_version, confidence_kind="rule"))
 
-    # POSSIBLE_EXTERNAL_ASSISTANCE: >= N independent indicators, one of them from the content when required
-    indicators = []
-    non_main = [v for v in views if not v.main and v.role in ("other", "background")]
-    if non_main or any(o["observationType"] == "MULTIPLE_SPEAKERS_DETECTED" for o in out):
-        indicators.append({"indicator": "another voice", "speakers": sorted(v.label for v in non_main)})
-    changes = _speaker_changes(views, main)
-    if changes >= 2:
-        indicators.append({"indicator": "back-and-forth with the main speaker", "speakerChanges": changes})
-    content = _content_match(transcript_segments, [v for v in views if not v.main])
-    if content:
-        indicators.append({"indicator": "assistance-like phrase", **content})
-    if len(indicators) >= cfg.assistance_min_indicators and (content or not cfg.assistance_require_transcript):
-        out.append(build("POSSIBLE_EXTERNAL_ASSISTANCE", session_id, event_id,
-                         min(t[0] for v in views for t in v.turns), max(t[1] for v in views for t in v.turns),
-                         _clip(len(indicators) / 3.0),
-                         {"indicators": indicators, "thresholds": {"minIndicators": cfg.assistance_min_indicators,
-                                                                   "requireTranscript": cfg.assistance_require_transcript},
-                          "identity": IDENTITY_NOTE,
-                          "note": "Several indicators together suggest someone may be helping. For human review only."},
-                         model_name, model_version, confidence_kind="rule"))
     return out
 
 
@@ -266,33 +243,3 @@ def _pair(pairs: dict[tuple[str, str], float], a: str, b: str) -> float | None:
 def _describe(v: SpeakerView) -> dict:
     return {"speaker": v.label, "role": v.role, "main": v.main, "speechSeconds": round(v.speech_seconds, 2),
             "rmsDbfs": None if v.rms_dbfs is None else round(v.rms_dbfs, 1)}
-
-
-def _speaker_changes(views: list[SpeakerView], main: SpeakerView | None) -> int:
-    """Switches between the main speaker and other speakers along the clip (A-B-A = 2)."""
-    if main is None:
-        return 0
-    timeline = sorted((s, "main" if v.main else "other") for v in views for s, _ in v.turns)
-    changes, last = 0, None
-    for _, who in timeline:
-        if last is not None and who != last:
-            changes += 1
-        last = who
-    return changes
-
-
-def _content_match(segments: list | None, non_main: list[SpeakerView]) -> dict | None:
-    """A transcript segment with an assistance-like phrase that overlaps a non-main speaker's turn."""
-    if not segments:
-        return None
-    for seg in segments:
-        text = (getattr(seg, "text", "") or "").lower()
-        for pattern in ASSISTANCE_PATTERNS:
-            m = re.search(pattern, text)
-            if not m:
-                continue
-            speakers = [v.label for v in non_main
-                        if any(min(e, seg.end) - max(s, seg.start) > 0 for s, e in v.turns)]
-            if speakers:
-                return {"phrase": m.group(0)[:60], "segment": [round(seg.start, 2), round(seg.end, 2)], "speakers": speakers}
-    return None

@@ -37,38 +37,33 @@ class Settings(BaseSettings):
 
     vad_threshold: float = Field(0.5, alias="VAD_THRESHOLD", gt=0, lt=1)
 
-    transcription_enabled: bool = Field(False, alias="TRANSCRIPTION_ENABLED")
-    whisper_model: str = Field("base", alias="WHISPER_MODEL")
-    whisper_device: Literal["cpu", "cuda"] = Field("cpu", alias="WHISPER_DEVICE")
-    whisper_compute_type: str = Field("int8", alias="WHISPER_COMPUTE_TYPE")
-    whisper_language: str | None = Field(None, alias="WHISPER_LANGUAGE")
-    # "translate": Whisper always outputs English, whatever language was spoken.
-    whisper_task: Literal["transcribe", "translate"] = Field("translate", alias="WHISPER_TASK")
+    # Swagger at /docs. The variable keeps its original name so existing .env files still work.
+    swagger_docs_enabled: bool = Field(False, alias="DEBUG_ANALYZE_ENDPOINT_ENABLED")
 
-
-    # Tier 2: every clip with transcribed speech is reviewed by an LLM.
-    escalation_enabled: bool = Field(False, alias="ESCALATION_ENABLED")
-    llm_base_url: str = Field("http://localhost:8000/v1", alias="LLM_BASE_URL")
-    llm_model: str = Field("", alias="LLM_MODEL")
-    llm_api_key: SecretStr | None = Field(None, alias="LLM_API_KEY")
-    llm_timeout_seconds: float = Field(20.0, alias="LLM_TIMEOUT_SECONDS", gt=0)
-    # Turns on Swagger at /docs.
-    debug_analyze_endpoint_enabled: bool = Field(False, alias="DEBUG_ANALYZE_ENDPOINT_ENABLED")
+    # Browser origins allowed to call the AI service directly (the exam page calls /voice/*). Comma-separated.
+    cors_origins: str = Field("http://localhost:5173", alias="CORS_ORIGINS")
 
     # How long a registered reference voice is kept in Redis after the last verification request (sliding TTL).
     voice_reference_ttl_seconds: int = Field(7 * 24 * 3600, alias="VOICE_REFERENCE_TTL_SECONDS", gt=0)
+    # How long the voices of a candidate's recent clips are kept, so a short clip can be judged with them.
+    voice_recent_window_seconds: int = Field(300, alias="VOICE_RECENT_WINDOW_SECONDS", gt=0)
 
     speaker_enabled: bool = Field(True, alias="SPEAKER_ENABLED")
     speaker_model_path: Path = Field(Path("models/speaker/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx"),
                                      alias="SPEAKER_MODEL_PATH")
     speaker_same_threshold: float = Field(0.4028, alias="SPEAKER_SAME_THRESHOLD", ge=-1, le=1)
     speaker_different_threshold: float = Field(0.3188, alias="SPEAKER_DIFFERENT_THRESHOLD", ge=-1, le=1)
+    # /voice/verify: a voice shorter than this is never declared a mismatch (too noisy), only a match or inconclusive
+    speaker_confident_voice_seconds: float = Field(3.0, alias="SPEAKER_CONFIDENT_VOICE_SECONDS", gt=0)
     speaker_min_segment_seconds: float = Field(1.5, alias="SPEAKER_MIN_SEGMENT_SECONDS", gt=0)
     speaker_threads: int = Field(2, alias="SPEAKER_THREADS", ge=1, le=8)
 
     diarization_enabled: bool = Field(True, alias="DIARIZATION_ENABLED")
     diarization_model: str = Field("pyannote/speaker-diarization-community-1", alias="DIARIZATION_MODEL")
     diarization_revision: str = Field("3533c8cf8e369892e6b79ff1bf80f7b0286a54ee", alias="DIARIZATION_REVISION")
+    # "full": complete pyannote pipeline (voices joined by embeddings + clustering). "segmentation": legacy
+    # segmentation-only + time-overlap stitching, kept temporarily for comparison.
+    diarization_mode: Literal["full", "segmentation"] = Field("full", alias="DIARIZATION_MODE")
     diarization_min_speech_seconds: float = Field(1.0, alias="DIARIZATION_MIN_SPEECH_SECONDS", ge=0)
     diarization_min_speaker_seconds: float = Field(1.0, alias="DIARIZATION_MIN_SPEAKER_SECONDS", gt=0)
     diarization_merge_gap_seconds: float = Field(0.5, alias="DIARIZATION_MERGE_GAP_SECONDS", ge=0)
@@ -80,12 +75,14 @@ class Settings(BaseSettings):
     overlap_min_seconds: float = Field(1.0, alias="OVERLAP_MIN_SECONDS", gt=0)
     multiple_from_overlap: bool = Field(True, alias="MULTIPLE_FROM_OVERLAP")
     background_level_db: float = Field(10.0, alias="BACKGROUND_LEVEL_DB", gt=0)
-    assistance_min_indicators: int = Field(2, alias="ASSISTANCE_MIN_INDICATORS", ge=2, le=3)
-    assistance_require_transcript: bool = Field(True, alias="ASSISTANCE_REQUIRE_TRANSCRIPT")
 
     hf_token: SecretStr | None = Field(None, alias="HF_TOKEN")
 
     log_level: str = Field("INFO", alias="LOG_LEVEL")
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [o.strip().rstrip("/") for o in self.cors_origins.split(",") if o.strip()]
 
     @property
     def hf_home_dir(self) -> Path:
@@ -98,11 +95,6 @@ class Settings(BaseSettings):
     @property
     def audio_root(self) -> Path:
         return _from_root(self.audio_store_path)
-
-    @property
-    def language(self) -> str | None:
-        value = (self.whisper_language or "").strip().lower()
-        return None if value in ("", "auto") else value
 
 
 @lru_cache

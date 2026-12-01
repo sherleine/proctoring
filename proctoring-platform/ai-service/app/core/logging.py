@@ -1,4 +1,4 @@
-
+"""JSON log lines on stdout; structured fields come from extra={...}."""
 import json
 import logging
 import sys
@@ -28,5 +28,5 @@ def configure_logging(level: str) -> None:
     root = logging.getLogger()
     root.handlers[:] = [handler]
     root.setLevel(level.upper())
-    for noisy in ("httpx", "urllib3", "huggingface_hub", "faster_whisper"):
+    for noisy in ("urllib3", "huggingface_hub"):
         logging.getLogger(noisy).setLevel(logging.WARNING)

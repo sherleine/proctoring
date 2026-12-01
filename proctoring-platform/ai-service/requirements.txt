@@ -1,6 +1,5 @@
 # Python 3.12. Everything installs with one command:
 #   python -m pip install -r requirements.txt
-# Whisper on an NVIDIA GPU additionally needs requirements-gpu.txt.
 # The speaker model file is not a Python package: run `python scripts/fetch_models.py` once.
 
 # PyTorch CPU builds come from PyTorch's own index (much smaller than the CUDA builds on PyPI).
@@ -11,8 +10,6 @@ torchaudio==2.11.1+cpu
 
 # Models
 silero-vad==6.2.3
-faster-whisper==1.2.1
-ctranslate2==4.9.1
 # Speaker embeddings (CAM++ ONNX, Apache-2.0); the model file itself is fetched by scripts/fetch_models.py
 sherpa-onnx==2.0.3
 # Speaker turns + overlap (pyannote community-1, model CC-BY-4.0, gated: HF_TOKEN in .env for the first download).
@@ -26,15 +23,16 @@ soundfile==0.14.0
 # Redis + contracts
 redis==8.1.0
 jsonschema[format]==4.26.0
+# imported directly by app/schemas/ContractSchema.py (schema registry)
+referencing==0.37.0
 pydantic==2.14.4
 pydantic-settings==2.16.3
 
-# Health API (+ the optional debug-upload endpoint, which needs python-multipart for file/form uploads)
+# HTTP API (python-multipart: the form/file upload of POST /voice/verify)
 fastapi==0.165.0
 uvicorn==0.54.0
 python-multipart==0.0.32
 
-# Tier 2 LLM client
+# Tests (httpx is needed by FastAPI's TestClient)
 httpx==0.28.1
-# Tests
 pytest==9.2.0

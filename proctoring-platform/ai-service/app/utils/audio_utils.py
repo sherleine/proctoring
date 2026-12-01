@@ -1,18 +1,52 @@
-"""Small stateless audio helpers: levels for float32 audio in [-1, 1], and upload conversion to 16 kHz mono WAV."""
+"""Small stateless audio helpers: WAV decoding, levels for float32 audio in [-1, 1], and upload conversion to
+16 kHz mono WAV."""
 import io
 import math
 import subprocess
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 import soundfile as sf
+
+from app.core.errors import PermanentEventError
 
 SAMPLE_RATE = 16_000  # every model and the stored WAV files use 16 kHz mono
 
 SILENCE_FLOOR_DBFS = -120.0  # reported instead of -infinity for digital silence (JSON has no infinity)
 QUIET_PEAK_DBFS = -30.0  # quieter recordings are amplified (in memory only) before the models see them
 MAX_GAIN_DB = 30.0  # never amplify more than this, so background noise is not blown up
+
+
+@dataclass(frozen=True)
+class LoadedAudio:
+    samples: np.ndarray
+    sample_rate: int
+
+    @property
+    def duration_seconds(self) -> float:
+        return len(self.samples) / self.sample_rate
+
+
+def decode_wav(data: bytes) -> LoadedAudio:
+    """Validates the format (WAV, 16 kHz, mono, 16-bit PCM) and returns float32 samples."""
+    try:
+        with sf.SoundFile(io.BytesIO(data)) as f:
+            if f.format != "WAV" or f.subtype != "PCM_16":
+                raise PermanentEventError("INVALID_AUDIO", f"Expected 16-bit PCM WAV, got {f.format}/{f.subtype}")
+            if f.samplerate != SAMPLE_RATE or f.channels != 1:
+                raise PermanentEventError("INVALID_AUDIO", f"Expected 16 kHz mono, got {f.samplerate} Hz / {f.channels} channels")
+            samples = f.read(dtype="float32", always_2d=False)
+    except PermanentEventError:
+        raise
+    except (sf.LibsndfileError, RuntimeError, ValueError) as exc:
+        raise PermanentEventError("INVALID_AUDIO", "The file is not a readable WAV") from exc
+    if samples.size == 0:
+        raise PermanentEventError("EMPTY_AUDIO", "The WAV contains no samples")
+    if not np.all(np.isfinite(samples)):
+        raise PermanentEventError("INVALID_AUDIO", "The WAV contains invalid sample values")
+    return LoadedAudio(samples=np.ascontiguousarray(samples, dtype=np.float32), sample_rate=SAMPLE_RATE)
 
 
 def to_dbfs(amplitude: float) -> float:

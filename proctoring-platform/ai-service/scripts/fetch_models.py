@@ -2,7 +2,7 @@
 
     python scripts/fetch_models.py
 
-Silero VAD ships inside its pip package; Whisper (optional) downloads itself on first use.
+Silero VAD ships inside its pip package; pyannote downloads itself into HF_HOME on first use (needs HF_TOKEN).
 Files already present with the right checksum are skipped.
 """
 import hashlib

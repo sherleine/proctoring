@@ -1,17 +1,20 @@
 // Orchestrates one exam: devices -> session -> speech detection -> events -> uploads -> live results.
 // Two independent streams: the microphone (audio only) feeds speech detection and the audio clips; the camera
 // (video only) feeds the on-page preview and nothing else. No video is ever recorded, sampled or uploaded.
+// Every saved speech clip is also compared with the candidate's enrolled voice (POST /voice/verify).
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiClient, ApiError } from "../api/client";
+import { VoiceApiError } from "../api/voiceClient";
 import { UpdateStream, type StreamState } from "../api/sse";
 import { AudioPipeline, type PipelineEvent } from "../audio/audioPipeline";
 import { config } from "../config";
 import { buildEventRecord } from "../recording/eventMetadata";
 import { backendChange } from "../recording/eventStatus";
 import { UploadQueue } from "../recording/uploadQueue";
-import { EventStore, type LocalEvent } from "../storage/eventStore";
+import { EventStore, type LocalEvent, type VoiceCheck } from "../storage/eventStore";
 import type { EventStatusResponse, Session } from "../types/contracts";
 import { randomKey } from "../utils/time";
+import { voiceClient } from "./useEnrollment";
 
 export type Phase = "idle" | "starting" | "running" | "interrupted" | "ending" | "ended";
 export type DeviceState = "off" | "requesting" | "on" | "denied" | "unavailable" | "disconnected";
@@ -91,7 +94,8 @@ const initial: ExamState = {
   micLabel: null, micDevices: [], micId: "", recent: { peakDbfs: -100, peakProbability: 0 }, diag: emptyDiag,
 };
 
-export function useExam() {
+/** voiceEmail: the email whose voice is enrolled (null until enrollment is done) - the exam needs it to start. */
+export function useExam(voiceEmail: string | null) {
   const [state, setState] = useState<ExamState>(() => ({ ...initial, micId: savedMic() }));
   const patch = useCallback((p: Partial<ExamState>) => setState((s) => ({ ...s, ...p })), []);
   const addError = useCallback((message: string) => setState((s) => ({ ...s, errors: [...s.errors.filter((e) => e !== message), message] })), []);
@@ -112,7 +116,9 @@ export function useExam() {
     uploadedIds: new Set<string>(),
     lastFrameAt: 0,
     chosenMic: savedMic(),
+    voiceEmail,
   });
+  refs.current.voiceEmail = voiceEmail;
 
   const refreshDevices = useCallback(async () => {
     try {
@@ -211,6 +217,27 @@ export function useExam() {
   }, [addError, patch, startUpdates, upsert]);
 
 
+  /** Compares one saved clip with the enrolled voice. Runs beside the upload; a failure never affects the event. */
+  const checkVoice = useCallback(async (event: LocalEvent) => {
+    const r = refs.current;
+    const email = r.voiceEmail;
+    if (!email || !r.store || !event.wav) return;
+    const save = async (voiceCheck: VoiceCheck) => {
+      const next = await r.store!.update(event.eventId, () => ({ voiceCheck }));
+      if (next) upsert(next);
+    };
+    await save({ state: "pending" });
+    try {
+      const v = await voiceClient.verify(email, config.examId, event.wav);
+      await save({ state: "done", valid: v.valid, verified: v.verified, status: v.status, reason: v.reason,
+        similarity: v.similarity ?? null, proctoringFlagged: v.proctoringFlagged });
+    } catch (err) {
+      const reason = err instanceof VoiceApiError && err.status === 0 ? "The voice verification service is not reachable."
+        : (err as Error).message;
+      await save({ state: "error", reason });
+    }
+  }, [upsert]);
+
   const onPipeline = useCallback((msg: PipelineEvent) => {
     const r = refs.current;
     if (msg.type === "level") {
@@ -241,6 +268,7 @@ export function useExam() {
           });
           await r.queue!.enqueue(record);
           setState((s) => ({ ...s, diag: { ...s.diag, saved: s.diag.saved + 1 } }));
+          void checkVoice(record);
         } catch (err) {
           addError(`An event could not be saved: ${(err as Error).message}`);
         }
@@ -253,7 +281,7 @@ export function useExam() {
         : msg.stage === "pipeline" ? `Audio processing error: ${msg.message}` : `Speech detection stopped working: ${msg.message}`);
       if (msg.stage === "inference") patch({ vad: "error" });
     }
-  }, [addError, addNotice, patch, setDiag]);
+  }, [addError, addNotice, checkVoice, patch, setDiag]);
 
 
   const stopCapture = useCallback(async () => {
@@ -343,6 +371,7 @@ export function useExam() {
   const start = useCallback(async () => {
     const r = refs.current;
     if (!r.store || !r.queue) return addError("Local storage is not available in this browser.");
+    if (!r.voiceEmail) return addError("Enroll your voice before starting the exam.");
     patch({ phase: "starting", errors: [], vad: "loading" });
     let devicesOpened = false;
     try {

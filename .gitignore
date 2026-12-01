@@ -6,7 +6,7 @@ node_modules/
 archive/legacy-prototype/frontend/dist/
 archive/legacy-prototype/frontend/public/models/
 archive/legacy-prototype/frontend/public/ort/
-data/
+**/data/*
 archive/legacy-prototype/tests/fixtures/audio/
 
 # Evaluation datasets (LibriSpeech etc.): downloaded locally, never committed (see docs for the download step)

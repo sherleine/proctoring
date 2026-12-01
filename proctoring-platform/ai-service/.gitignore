@@ -1,7 +1,17 @@
-.venv/
+# Python
 __pycache__/
 *.pyc
-.env
 .pytest_cache/
-data/audio/
+.venv/
+
+# Local settings and secrets (template: env.example)
+.env
+
+# Models and audio (large binaries, downloaded or produced locally)
 models/
+data/audio/
+
+# Diagnostic output of scripts/diagnose_voice.py: contains voice embeddings (biometric data)
+diagnostics/
+*.npz
+voice_diagnostic.json

@@ -41,9 +41,6 @@ services:
       REDIS_CONNECTION: redis:6379
       REDIS_PASSWORD: ${REDIS_PASSWORD:-}
       AUDIO_STORE_PATH: /data/audio
-      WHISPER_MODEL: ${WHISPER_MODEL:-base}
-      WHISPER_DEVICE: cpu
-      WHISPER_COMPUTE_TYPE: int8
     volumes:
       - ${AUDIO_STORE_HOST_PATH:-../backend/src/Proctoring.Api/data/audio}:/data/audio:ro
       - ai-models:/models   # Hugging Face cache: models are downloaded once

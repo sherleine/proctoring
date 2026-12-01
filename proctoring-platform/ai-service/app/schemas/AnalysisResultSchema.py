@@ -46,6 +46,8 @@ class TranscriptSegment(Span):
 
 
 class TranscriptionStage(BaseModel):
+    """Required by the analysis-result contract. This service has no speech-to-text, so it is always
+    available=false with the reason (see ProcessingPipelineService.TRANSCRIPTION_NOT_RUN)."""
     available: bool
     reason: str | None = None
     language: str | None = None
@@ -81,8 +83,8 @@ class ErrorInfo(BaseModel):
 
 
 class AiReview(BaseModel):
-    """Tier 2 output: the LLM's read on the speaker-tagged transcript. Never a verdict - attempted=false and
-    modelValid=false are normal outcomes, and the observations stand on their own."""
+    """Optional in the analysis-result contract (1.2). This service has no LLM review, so it is always
+    attempted=false with the reason (see ProcessingPipelineService.AI_REVIEW_NOT_RUN)."""
     attempted: bool
     reason: str | None = None
     modelValid: bool | None = None

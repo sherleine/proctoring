@@ -28,7 +28,7 @@ class VadResult:
         return self.speech_seconds >= MIN_SPEECH_SECONDS
 
 
-class VadService:
+class VadModel:
     def __init__(self, threshold: float):
         self.threshold = threshold
         self._model = None

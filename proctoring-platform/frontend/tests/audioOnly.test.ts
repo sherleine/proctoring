@@ -77,8 +77,11 @@ describe("no source file records, samples or uploads the camera", () => {
 
   it("the camera and the microphone are opened as separate streams", () => {
     const calls = files.flatMap((f) => code(f).match(/getUserMedia\(\{[^)]*\}\)/g) ?? []);
-    expect(calls.length).toBe(2);
-    expect(calls.some((c) => /audio: false/.test(c) && /video: \{/.test(c))).toBe(true); // camera: video only
-    expect(calls.some((c) => /video: false/.test(c))).toBe(true); // microphone: audio only
+    const camera = calls.filter((c) => !/video: false/.test(c));
+    expect(camera).toHaveLength(1); // the preview camera: the only stream with video ...
+    expect(camera[0]).toMatch(/audio: false/); // ... and it carries no audio
+    const microphones = calls.filter((c) => /video: false/.test(c)); // exam + voice enrollment: audio only
+    expect(microphones.length).toBeGreaterThanOrEqual(2);
+    expect(microphones.length + camera.length).toBe(calls.length);
   });
 });

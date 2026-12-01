@@ -1,5 +1,4 @@
-
-
+"""Exceptions shared by the worker, the services and the API (each maps to a retry or an HTTP status)."""
 class PermanentEventError(Exception):
     """Retrying cannot help (missing or invalid audio, checksum mismatch, invalid message).
     The worker publishes `audio.analysis.failed` with this code and acknowledges the message."""

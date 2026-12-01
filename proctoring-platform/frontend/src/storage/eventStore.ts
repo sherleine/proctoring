@@ -27,7 +27,19 @@ export interface LocalEvent {
   result: AnalysisResult | null;
   backendError: { code: string; message: string } | null;
   createdAtMs: number;
+  /** Speaker verification of this clip against the candidate's enrolled voice (POST /voice/verify). Absent on
+   *  events stored before voice verification existed. */
+  voiceCheck?: VoiceCheck;
 }
+
+export type VoiceCheck =
+  | { state: "pending" }
+  | { state: "done"; valid: boolean; verified: boolean; status: VoiceStatus; reason: string; similarity: number | null;
+      /** Absent on checks stored before the field existed. */ proctoringFlagged?: boolean }
+  | { state: "error"; reason: string };
+
+/** "no_speech" only appears on checks stored before it was merged into "insufficient_speech". */
+export type VoiceStatus = "registered" | "match" | "mismatch" | "inconclusive" | "multiple_speakers" | "insufficient_speech" | "no_speech";
 
 const DB_NAME = "proctoring-poc";
 const STORE = "events";
@@ -74,12 +86,24 @@ export class EventStore {
   }
 
   
-  async update(eventId: string, change: (e: LocalEvent) => Partial<LocalEvent>): Promise<LocalEvent | undefined> {
-    const current = await this.get(eventId);
-    if (!current) return undefined;
-    const next = { ...current, ...change(current) };
-    await this.put(next);
-    return next;
+  /** Read-modify-write in ONE transaction, so concurrent updates (upload state, backend result, voice check)
+   *  never overwrite each other's fields with a stale copy. */
+  update(eventId: string, change: (e: LocalEvent) => Partial<LocalEvent>): Promise<LocalEvent | undefined> {
+    return new Promise((resolve, reject) => {
+      const transaction = this.db.transaction(STORE, "readwrite");
+      const store = transaction.objectStore(STORE);
+      let next: LocalEvent | undefined;
+      const read = store.get(eventId);
+      read.onsuccess = () => {
+        const current = read.result as LocalEvent | undefined;
+        if (!current) return;
+        next = { ...current, ...change(current) };
+        store.put(next);
+      };
+      transaction.oncomplete = () => resolve(next);
+      transaction.onerror = () => reject(transaction.error);
+      transaction.onabort = () => reject(transaction.error);
+    });
   }
 
   async listBySession(sessionId: string): Promise<LocalEvent[]> {

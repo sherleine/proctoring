@@ -53,3 +53,9 @@ select { font: inherit; padding: 6px; border-radius: 6px; border: 1px solid var(
 .observations ul { list-style: none; padding: 0; margin: 4px 0; }
 .observation { margin: 4px 0; }
 .observation .evidence { margin-left: 4px; overflow-wrap: anywhere; }
+.enrollment { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin: 12px 0; }
+.enrollment h2 { margin-top: 0; }
+.enrollment input[type="email"] { min-width: 260px; }
+.sentence { margin: 8px 0; padding: 8px 12px; border-left: 3px solid var(--busy); background: var(--bg); font-size: 1.1rem; }
+.notice-ok { color: var(--ok); } .notice-warn { color: var(--warn); } .notice-error { color: var(--error); } .notice-neutral { color: var(--muted); }
+.voice { margin-top: 6px; }

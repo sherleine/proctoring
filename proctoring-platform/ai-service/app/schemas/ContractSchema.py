@@ -1,4 +1,4 @@
-
+"""JSON Schema validation against the stream contracts in data/contracts (shared with the backend)."""
 import json
 from functools import lru_cache
 from pathlib import Path
