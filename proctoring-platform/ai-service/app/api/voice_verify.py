@@ -1,9 +1,3 @@
-"""POST /voice/verify (multipart: emailid, voice[, examid]). Audio only. One email = one reference voice.
-
-The first clean single-voice recording for an email becomes its reference voice (status "registered"); every later
-recording is compared with it. examid is optional and only logged. The logic lives in
-app/services/VoiceVerifyService.py.
-"""
 from fastapi import APIRouter, Form, HTTPException, Request, UploadFile
 
 from app.core.errors import (AudioToolMissingError, InvalidAudioError, PermanentEventError, ServiceUnavailableError,
@@ -17,7 +11,6 @@ router = APIRouter(prefix="/voice", tags=["voice"])
 @router.post("/verify", response_model=VoiceVerifyResponse)
 async def verify(request: Request, emailid: str = Form(...), examid: str = Form(""),
                  voice: UploadFile = None) -> dict:
-    """Enrolls the voice when the email has no reference voice yet; otherwise compares the recording with it."""
     if not emailid.strip():
         raise HTTPException(422, "emailid must not be blank")
     if voice is None:

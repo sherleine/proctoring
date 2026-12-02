@@ -1,4 +1,3 @@
-"""Read-only access to the shared audio store (the backend's AUDIO_STORE_PATH): key, size and SHA-256 checked."""
 import hashlib
 import re
 from pathlib import Path

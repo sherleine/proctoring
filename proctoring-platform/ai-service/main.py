@@ -1,8 +1,3 @@
-"""Service entry point: creates the FastAPI app, mounts the routers and holds the Runtime (clients, models,
-Redis worker threads). Models load in a background thread, so /health/live answers immediately.
-
-    uvicorn main:app --port 8090
-"""
 import logging
 import threading
 from contextlib import asynccontextmanager
@@ -27,7 +22,6 @@ log = logging.getLogger("app")
 
 
 class Runtime:
-    """Everything the process holds: settings, Redis client, models, workers."""
 
     def __init__(self, settings: Settings):
         self.streams = get_redis_streams()

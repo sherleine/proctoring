@@ -1,4 +1,3 @@
-"""JSON log lines on stdout; structured fields come from extra={...}."""
 import json
 import logging
 import sys

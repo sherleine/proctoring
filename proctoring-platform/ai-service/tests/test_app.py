@@ -1,4 +1,3 @@
-"""Application wiring: module layout, layer directions, router registration, settings and runtime construction."""
 import ast
 import subprocess
 import sys
@@ -32,7 +31,6 @@ def _app_imports(path: Path) -> set[str]:
 
 @pytest.mark.parametrize("module", MODULES)
 def test_every_module_imports_on_its_own(module):
-    """A fresh interpreter per module, so a circular import cannot hide behind an earlier import."""
     result = subprocess.run([sys.executable, "-c", f"import {module}"], cwd=SERVICE_ROOT, capture_output=True,
                             text=True, timeout=120)
     assert result.returncode == 0, result.stderr[-2000:]

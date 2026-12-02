@@ -1,8 +1,3 @@
-"""POST /voice/verify end to end (enrollment + verification), with fake VAD / diarization / CAM++ models and the
-FakeRedis from tests/fakes.py. Each test drives the SAME FastAPI app across requests, so the reference persists.
-
-Also checks the path is audio-only and model-minimal: the full exam pipeline is never touched, and CAM++ is called
-only when diarization has confirmed exactly one voice."""
 from types import SimpleNamespace
 
 import numpy as np
@@ -60,7 +55,6 @@ class FakeSpeaker:
 
 
 class NoFullPipeline:
-    """Only the setting is read; the full exam pipeline (Tier 1 rules) never runs on this path."""
     diarization_min_speech_seconds = 1.0
 
     def analyse(self, *args, **kwargs):
@@ -193,7 +187,6 @@ def test_different_voice_is_a_mismatch(app):
 
 
 def _voice(similarity_to_a: float) -> np.ndarray:
-    """A unit embedding whose cosine similarity to A is the given value."""
     return np.array([similarity_to_a, np.sqrt(1 - similarity_to_a ** 2)], dtype=np.float32)
 
 

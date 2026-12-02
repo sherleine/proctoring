@@ -1,4 +1,3 @@
-"""Response model for POST /voice/verify (enrollment and verification)."""
 from typing import Literal
 
 from pydantic import BaseModel, Field

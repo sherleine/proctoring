@@ -1,8 +1,3 @@
-"""Service settings, read from environment variables (and ai-service/.env for local development).
-
-Relative paths are resolved against the ai-service folder, never against the current working directory,
-so the service behaves the same wherever it is started from.
-"""
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal

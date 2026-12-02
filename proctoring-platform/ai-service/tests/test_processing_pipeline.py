@@ -1,10 +1,3 @@
-"""The AI service is audio-only: Silero VAD -> pyannote -> CAM++, no Whisper, no LLM.
-
-- The full exam pipeline (ProcessingPipeline.analyse) produces a contract-valid result without transcription or
-  AI review (fake models stand in for Silero / pyannote / CAM++; the result is validated against the JSON schema).
-- Starting the service (Runtime) neither imports nor loads a Whisper model, and holds no LLM client.
-- No outbound HTTP request (an LLM call) is made anywhere in the pipeline or the voice endpoints.
-"""
 import ast
 import sys
 from pathlib import Path
@@ -50,7 +43,6 @@ class FakeDiarizer:
 
 
 class FakeSpeaker:
-    """Speaker i gets voice A, B, ... so two diarized speakers have clearly different voices."""
     model_id = "campplus-test"
 
     def __init__(self):
@@ -68,7 +60,6 @@ def pipeline(voices: int) -> ProcessingPipeline:
 
 @pytest.fixture
 def no_network(monkeypatch):
-    """Any outbound HTTP request (e.g. to an LLM server) fails the test."""
     def refuse(*args, **kwargs):
         raise AssertionError("an outbound HTTP request was made")
     monkeypatch.setattr(httpx.Client, "send", refuse)
@@ -91,8 +82,8 @@ def test_full_pipeline_runs_without_transcription_or_ai_review(no_network, voice
     result = pipeline(voices).analyse(CLIP, "ses_TEST", "11111111-1111-4111-8111-111111111111", "cand-1")
     payload = result.to_payload()  # validates against data/contracts/analysis-result.v1.json
     assert payload["status"] == "completed"
-    assert payload["transcription"]["available"] is False and payload["transcription"]["text"] == ""
-    assert payload["aiReview"]["attempted"] is False
+    assert payload["schemaVersion"] == "2.0"
+    assert "transcription" not in payload and "aiReview" not in payload
     assert set(payload["models"]) == {"vad", "diarization"}  # no "asr"
     assert payload["speech"]["verified"] is True and payload["diarization"]["speakerCount"] == voices
     flagged = {o["observationType"] for o in payload["observations"] if o["category"] == "review"}

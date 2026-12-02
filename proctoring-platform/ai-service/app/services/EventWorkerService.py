@@ -1,4 +1,3 @@
-"""Redis Streams worker: reads audio events, runs the pipeline, publishes results, retries and dead-letters."""
 import logging
 import os
 import socket
@@ -64,7 +63,6 @@ class EventWorker:
         log.info("Worker stopped", extra={"consumer": self.consumer})
 
     def run_once(self, block_ms: int = 2000) -> None:
-        """Reclaims stale entries (every CLAIM_INTERVAL_SECONDS) and handles at most one new entry."""
         if time.monotonic() >= self._next_claim:
             self._next_claim = time.monotonic() + CLAIM_INTERVAL_SECONDS
             for entry_id, fields in self.streams.claim_stale(self.consumer):

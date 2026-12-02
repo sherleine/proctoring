@@ -1,16 +1,3 @@
-"""POST /voice/verify: voice enrollment and verification in one call. One email = one reference voice.
-
-    analysis (VAD -> diarization -> CAM++)   no reference yet               reference registered
-    no / too little speech                    insufficient_speech            insufficient_speech (not flagged)
-    more than one voice, or overlap           multiple_speakers (not stored) multiple_speakers (flagged)
-    exactly one voice                         registered (now the reference) match / inconclusive / mismatch (flagged)
-
-A clip with less than SPEAKER_CONFIDENT_VOICE_SECONDS of voice is never a mismatch on its own. When it is not a match
-either, it is judged together with the candidate's recent clips of the same voice (VoiceReferenceStore.recent) once
-they add up to that much voice.
-
-The reference is written once (SET NX) and never replaced here.
-"""
 import logging
 from dataclasses import dataclass
 
@@ -63,10 +50,6 @@ class VoiceAnalysis:
 
 
 def vad_shadow(vad, diarization) -> dict:
-    """SHADOW MODE - observation only, gates nothing. Silero's VAD (which alone drives every decision) side by side
-    with the speech pyannote's segmentation found in the same clip (DiarizationResult.speech_segments), judged
-    against the same bar (app.core.vad.MIN_SPEECH_SECONDS). diarization is None when it did not run: it only runs
-    after Silero found enough speech, so "Silero: no speech, pyannote: speech" can never be observed here."""
     shadow = {"sileroVerified": vad.verified, "sileroSpeechSeconds": round(vad.speech_seconds, 3),
               "minSpeechSeconds": MIN_SPEECH_SECONDS}
     if diarization is None:
@@ -108,8 +91,6 @@ def _to_wav(raw: bytes, filename: str) -> bytes:
 
 
 def analyse_voice(runtime, wav_bytes: bytes) -> VoiceAnalysis:
-    """VAD -> diarization -> (only for exactly one voice) CAM++. Raises PermanentEventError for audio that does not
-    decode and TransientEventError when a model is not loaded / fails."""
     samples, _gain = audio_utils.normalize_quiet(audio_utils.decode_wav(wav_bytes).samples)
     min_diarize = runtime.pipeline.diarization_min_speech_seconds
     min_voice = runtime.rules.min_voice_seconds
@@ -162,9 +143,6 @@ def _common(a: VoiceAnalysis) -> dict:
 
 
 def _register(runtime, exam_id: str, email_id: str, a: VoiceAnalysis) -> dict | None:
-    """First request for an email: a clean single-voice recording becomes the reference voice (SET NX - an existing
-    reference is never replaced). Returns the response, or None when a simultaneous request registered first (the
-    caller then verifies against that reference)."""
     if a.status is not None:  # nothing stored: the candidate records again
         status, reason = a.status, f"{a.reason} No reference voice is registered yet: please record again, alone and clearly."
     elif _store_call(runtime.voice_reference_store.register_if_absent, email_id, a.embedding, runtime.speaker.model_id):
@@ -181,8 +159,6 @@ def _register(runtime, exam_id: str, email_id: str, a: VoiceAnalysis) -> dict | 
 
 
 def _decide(similarity: float, voice_seconds: float, scale) -> tuple[str, str, float | None]:
-    """Three zones -> (status, reason, mismatch threshold used). A voice shorter than scale.confident_seconds is
-    never a mismatch (its mismatch threshold is None)."""
     same, different = scale.same, scale.different_for(voice_seconds)
     if similarity >= same:
         return STATUS_MATCH, "The voice matches the registered reference voice.", different
@@ -198,9 +174,6 @@ def _decide(similarity: float, voice_seconds: float, scale) -> tuple[str, str, f
 
 
 def _combine_with_recent(recent: list[tuple[np.ndarray, float]], a: VoiceAnalysis, scale):
-    """A short clip plus the most recent clips (newest first) that sound like the same voice - not clearly different
-    from this clip - until scale.confident_seconds of voice. Returns (combined L2-normalised embedding, seconds,
-    clips added), or None when no such clip exists or the total stays too short."""
     total, seconds, added = a.embedding * a.voice_seconds, a.voice_seconds, 0
     for embedding, clip_seconds in recent:
         if seconds >= scale.confident_seconds:
@@ -214,11 +187,6 @@ def _combine_with_recent(recent: list[tuple[np.ndarray, float]], a: VoiceAnalysi
 
 
 def verify(runtime, exam_id: str, email_id: str, raw: bytes, filename: str) -> dict:
-    """One recording -> {"enrolled", "valid", "verified", "status", "proctoringFlagged", "description", "reason", ...}.
-
-    No reference voice for the email yet: the recording is the enrollment (see _register). Otherwise it is compared
-    with the reference, which is never changed here. A short clip that is not a match on its own is judged together
-    with the recent clips of the same voice (_combine_with_recent), so it can still be decided."""
     _ensure_models(runtime)
     store = runtime.voice_reference_store
     reference = _store_call(store.get, email_id)

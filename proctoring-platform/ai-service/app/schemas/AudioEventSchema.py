@@ -1,4 +1,3 @@
-"""The audio event message the Redis worker receives, validated against the stream contracts."""
 import json
 
 from pydantic import BaseModel
@@ -20,7 +19,6 @@ class AudioRef(BaseModel):
 
 
 class AudioEventMessage(BaseModel):
-    """Envelope + payload of one event, after contract validation."""
     sessionId: str
     eventId: str
     candidateId: str
@@ -29,8 +27,6 @@ class AudioEventMessage(BaseModel):
 
 
 def parse_event_entry(fields: dict[str, str]) -> AudioEventMessage:
-    """Validates a stream entry against the envelope and payload schemas.
-    Raises PermanentEventError(INVALID_MESSAGE) for anything that does not match the contract."""
     errors = validation_errors(ENVELOPE, fields)
     if errors:
         raise PermanentEventError("INVALID_MESSAGE", "Envelope violates the contract: " + "; ".join(errors[:3]))

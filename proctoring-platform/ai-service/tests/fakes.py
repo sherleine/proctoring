@@ -1,4 +1,3 @@
-"""Small shared test helpers: in-memory WAV encoding and a minimal fake Redis client."""
 import io
 
 import numpy as np
@@ -14,7 +13,6 @@ def wav_bytes(samples: np.ndarray, sample_rate: int = SR, subtype: str = "PCM_16
 
 
 class FakeRedis:
-    """Just enough of redis.Redis for VoiceReferenceStore: get(), set(nx=, ex=) and expire(). TTLs are recorded, not enforced."""
 
     def __init__(self):
         self.data: dict[str, str] = {}

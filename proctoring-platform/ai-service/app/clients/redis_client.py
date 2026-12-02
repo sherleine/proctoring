@@ -1,4 +1,3 @@
-"""Redis Streams access: consume audio events, publish results, dead-letter, and processed-markers."""
 import logging
 from functools import lru_cache
 
@@ -31,7 +30,6 @@ class RedisStreams:
             return False
 
     def ensure_group(self) -> None:
-        """XGROUP CREATE ... 0 MKSTREAM: start from the first entry so nothing published earlier is skipped."""
         try:
             self.client.xgroup_create(self.s.events_stream, self.s.consumer_group, id="0", mkstream=True)
             log.info("Consumer group created", extra={"stream": self.s.events_stream, "group": self.s.consumer_group})
@@ -45,7 +43,6 @@ class RedisStreams:
         return [(entry_id, fields) for _, entries in response or [] for entry_id, fields in entries if fields]
 
     def claim_stale(self, consumer: str, count: int = 10) -> list[tuple[str, dict]]:
-        """XAUTOCLAIM entries idle longer than AI_CLAIM_IDLE_MS (their worker crashed or gave up for now)."""
         _, entries, _deleted = self.client.xautoclaim(self.s.events_stream, self.s.consumer_group, consumer,
                                                       min_idle_time=self.s.claim_idle_ms, start_id="0-0", count=count)
         return [(entry_id, fields) for entry_id, fields in entries if fields]
@@ -62,7 +59,6 @@ class RedisStreams:
         self.client.xack(self.s.events_stream, self.s.consumer_group, entry_id)
 
     def dead_letter(self, entry_id: str, fields: dict, reason: str, delivery_count: int) -> None:
-        """Original fields + dlq.* fields (same layout as the backend's results DLQ)."""
         entry = {k: v for k, v in fields.items() if not k.startswith("dlq.")}
         entry.update({"dlq.reason": reason[:500], "dlq.deliveryCount": str(delivery_count),
                       "dlq.originalStream": self.s.events_stream, "dlq.originalId": entry_id,
@@ -81,5 +77,4 @@ class RedisStreams:
 
 @lru_cache
 def get_redis_streams() -> RedisStreams:
-    """The one shared Redis connection for this process (streams, processed-markers and voice references)."""
     return RedisStreams(get_settings())

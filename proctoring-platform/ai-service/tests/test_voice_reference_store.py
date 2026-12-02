@@ -1,4 +1,3 @@
-"""VoiceReferenceStore against an in-memory FakeRedis: one reference per email, first write wins."""
 import json
 
 import numpy as np

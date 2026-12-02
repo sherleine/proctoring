@@ -1,16 +1,3 @@
-"""Per candidate email, in Redis: the one enrolled reference voice, and the voices of their most recent clips.
-
-voice_ref:{emailid}    -> JSON {"embedding": [...floats...], "registeredAt": iso, "modelVersion": str}
-voice_recent:{emailid} -> JSON [{"embedding": [...], "seconds": float, "at": unix time}, ...] (newest last)
-
-- One email = one reference voice, shared by every exam that candidate takes (the exam id is not part of the key).
-- The email is case-insensitive (trimmed + lower-cased), so "Alice@X.com" and "alice@x.com" share one reference.
-  It is percent-encoded, so no email can produce another key's name.
-- The reference is written once (SET NX) and never overwritten. Every lookup refreshes its TTL, so it only expires
-  after VOICE_REFERENCE_TTL_SECONDS with no /voice/verify requests - never in the middle of an exam.
-- Recent clips are short-lived biometric data: at most RECENT_MAX_CLIPS, each kept only VOICE_RECENT_WINDOW_SECONDS
-  (the key expires with the window too). They let a short clip be judged together with the clips just before it.
-"""
 import json
 import time
 from urllib.parse import quote
@@ -51,7 +38,6 @@ class VoiceReferenceStore:
         return np.array(json.loads(raw)["embedding"], dtype=np.float32)
 
     def register_if_absent(self, email_id: str, embedding: np.ndarray, model_version: str) -> bool:
-        """Atomic SET NX: of two simultaneous "first" requests only one registers. Returns whether this call did."""
         payload = json.dumps({"embedding": _floats(embedding), "registeredAt": utc_now_iso(),
                               "modelVersion": model_version})
         return bool(self.client.set(_key(email_id), payload, nx=True, ex=self.ttl_seconds))
@@ -62,7 +48,6 @@ class VoiceReferenceStore:
         return [r for r in json.loads(raw) if r["at"] >= oldest] if raw else []
 
     def recent(self, email_id: str) -> list[tuple[np.ndarray, float]]:
-        """(embedding, voice seconds) of the clips verified within the window, newest first."""
         return [(np.array(r["embedding"], dtype=np.float32), r["seconds"])
                 for r in reversed(self._recent_records(email_id))]
 

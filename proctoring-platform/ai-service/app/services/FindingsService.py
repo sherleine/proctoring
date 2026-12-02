@@ -1,4 +1,3 @@
-"""Clip-level findings: speech present or not, and unusual audio (clipped or very quiet)."""
 from app.schemas.AnalysisResultSchema import Finding
 from app.core.vad import VadResult
 from app.utils.audio_utils import SILENCE_FLOOR_DBFS

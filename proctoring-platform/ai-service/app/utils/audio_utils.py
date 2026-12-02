@@ -1,5 +1,3 @@
-"""Small stateless audio helpers: WAV decoding, levels for float32 audio in [-1, 1], and upload conversion to
-16 kHz mono WAV."""
 import io
 import math
 import subprocess
@@ -30,7 +28,6 @@ class LoadedAudio:
 
 
 def decode_wav(data: bytes) -> LoadedAudio:
-    """Validates the format (WAV, 16 kHz, mono, 16-bit PCM) and returns float32 samples."""
     try:
         with sf.SoundFile(io.BytesIO(data)) as f:
             if f.format != "WAV" or f.subtype != "PCM_16":
@@ -64,7 +61,6 @@ def rms_dbfs(samples: np.ndarray) -> float:
 
 
 def slice_spans(samples: np.ndarray, spans: list[tuple[float, float]]) -> np.ndarray:
-    """The samples inside the given (start, end) second spans, joined; empty when there are none."""
     pieces = [samples[int(a * SAMPLE_RATE):int(b * SAMPLE_RATE)] for a, b in spans]
     return np.concatenate(pieces).astype(np.float32) if pieces else np.zeros(0, np.float32)
 
@@ -74,8 +70,6 @@ def clipped_ratio(samples: np.ndarray, limit: float = 0.999) -> float:
 
 
 def normalize_quiet(samples: np.ndarray) -> tuple[np.ndarray, float]:
-    """Returns (samples for the models, applied gain in dB). Audio at a normal level is returned unchanged;
-    only quiet audio is raised to a -3 dBFS peak, by at most MAX_GAIN_DB. Digital silence is left alone."""
     peak = peak_dbfs(samples)
     if peak <= SILENCE_FLOOR_DBFS or peak >= QUIET_PEAK_DBFS:
         return samples, 0.0
@@ -84,7 +78,6 @@ def normalize_quiet(samples: np.ndarray) -> tuple[np.ndarray, float]:
 
 
 def needs_conversion(data: bytes, filename: str) -> bool:
-    """True unless the upload already is a 16 kHz mono PCM16 .wav."""
     if Path(filename or "").suffix.lower() != ".wav":
         return True
     try:
@@ -95,9 +88,6 @@ def needs_conversion(data: bytes, filename: str) -> bool:
 
 
 def to_16k_mono_wav(data: bytes, filename: str) -> bytes:
-    """ffmpeg converts whatever was uploaded (wav of any rate/channels, mp3, m4a, ogg, webm ...) into 16 kHz mono
-    PCM16 WAV. Only the audio stream is kept: any video/subtitle/data stream in a container is dropped (-vn -sn -dn)
-    and never decoded. Raises FileNotFoundError when ffmpeg is not on PATH, ValueError when there is no audio."""
     suffix = Path(filename or "").suffix or ".bin"
     with tempfile.TemporaryDirectory() as tmp:
         src, dst = Path(tmp) / f"input{suffix}", Path(tmp) / "output.wav"

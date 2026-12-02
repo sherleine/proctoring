@@ -1,4 +1,3 @@
-"""JSON Schema validation against the stream contracts in data/contracts (shared with the backend)."""
 import json
 from functools import lru_cache
 from pathlib import Path
@@ -28,7 +27,6 @@ def _validator(name: str) -> Draft202012Validator:
 
 
 def validation_errors(name: str, document: object) -> list[str]:
-    """Human-readable violations ("path: message"); empty when the document is valid."""
     errors = sorted(_validator(name).iter_errors(document), key=lambda e: list(e.absolute_path))
     return [f"{'/'.join(map(str, e.absolute_path)) or '$'}: {e.message}" for e in errors]
 

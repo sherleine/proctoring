@@ -1,4 +1,3 @@
-"""CAM++ voice embeddings (sherpa-onnx), used to tell whether two speakers are the same voice."""
 import hashlib
 import logging
 import threading
@@ -39,7 +38,6 @@ class SpeakerEmbeddingModel:
         log.info("Speaker model loaded", extra={"model": self.model_id, "dim": self._extractor.dim, "device": "cpu"})
 
     def embed(self, samples: np.ndarray) -> np.ndarray:
-        """L2-normalised voice embedding of a mono 16 kHz float32 signal (ValueError if it is too short)."""
         if self._extractor is None:
             raise TransientEventError("speaker model is not loaded")
         try:

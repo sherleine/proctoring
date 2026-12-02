@@ -1,7 +1,3 @@
-"""The full analysis of one clip: Silero VAD -> pyannote diarization -> CAM++ voices -> Tier 1 observations. Audio only.
-
-There is no speech-to-text and no LLM review. The analysis-result contract still requires "transcription" (and
-allows "aiReview"), so both are published with fixed "not run" values; the backend and frontend need no change."""
 import logging
 import time
 
@@ -9,18 +5,13 @@ from app.clients.audio_store_client import AudioStore
 from app.core.diarization import DiarizationModel, DiarizationResult
 from app.core.speaker_embedding import SpeakerEmbeddingModel
 from app.core.vad import VadModel
-from app.schemas.AnalysisResultSchema import (AiReview, AnalysisResult, AudioInfo, DiarizationStage, SpeechStage, Span,
-                                              TranscriptionStage)
+from app.schemas.AnalysisResultSchema import AnalysisResult, AudioInfo, DiarizationStage, SpeechStage, Span
 from app.schemas.AudioEventSchema import AudioEventMessage
 from app.services import DetectionRulesService, FindingsService
 from app.utils import audio_utils
 from app.utils.audio_utils import SAMPLE_RATE, slice_spans
 
 log = logging.getLogger(__name__)
-
-TRANSCRIPTION_NOT_RUN = "Not part of this service: audio-only analysis (no speech-to-text)"
-AI_REVIEW_NOT_RUN = "Not part of this service: audio-only analysis (no LLM review)"
-
 
 class ProcessingPipeline:
     def __init__(self, store: AudioStore, vad: VadModel, speaker: SpeakerEmbeddingModel | None = None,
@@ -36,13 +27,11 @@ class ProcessingPipeline:
         self.scale = scale or DetectionRulesService.ScoreScale()
 
     def process(self, message: AudioEventMessage) -> AnalysisResult:
-        """Redis worker path: reads the clip from the audio store, then analyses it."""
         ref = message.audioRef
         wav_bytes = self.store.read(ref.key or "", ref.sizeBytes, ref.sha256)
         return self.analyse(wav_bytes, message.sessionId, message.eventId, message.candidateId)
 
     def analyse(self, wav_bytes: bytes, session_id: str, event_id: str, candidate_id: str) -> AnalysisResult:
-        """Analyses in-memory WAV bytes."""
         started = time.perf_counter()
         audio = audio_utils.decode_wav(wav_bytes)
         samples = audio.samples
@@ -68,11 +57,9 @@ class ProcessingPipeline:
                             rmsDbfs=rms, peakDbfs=peak),
             speech=SpeechStage(available=True, verified=vad.verified, speechSeconds=vad.speech_seconds,
                                speechRatio=vad.speech_ratio, segments=[Span(start=s, end=e) for s, e in vad.segments]),
-            transcription=TranscriptionStage(available=False, reason=TRANSCRIPTION_NOT_RUN),
             diarization=diarization_stage,
             findings=findings,
             observations=observations,
-            aiReview=AiReview(attempted=False, reason=AI_REVIEW_NOT_RUN),
         )
         log.info("Event analysed", extra={"eventId": event_id, "sessionId": session_id,
                                            "speechVerified": vad.verified, "speechSeconds": vad.speech_seconds,
@@ -97,8 +84,6 @@ class ProcessingPipeline:
 
     def _analyse_speakers(self, session_id: str, event_id: str, samples, diarization: DiarizationResult,
                           stage: DiarizationStage) -> list[dict]:
-        """Diarized speakers -> one CAM++ embedding each (non-overlapping speech only) -> compared with each other ->
-        roles -> clip-level observation rules. Speakers stay anonymous."""
         views, embeddings = [], {}
         for sp in diarization.speakers:
             audio = slice_spans(samples, sp.exclusive)

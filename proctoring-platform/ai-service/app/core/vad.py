@@ -1,4 +1,3 @@
-"""Silero VAD: which parts of a clip contain speech."""
 import logging
 import threading
 import warnings

@@ -66,39 +66,18 @@ export interface Observation {
 }
 
 
-/** Tier 2 LLM review (contract 1.2, optional). */
-export interface AiReview {
-  attempted: boolean;
-  reason?: string | null;
-  modelValid?: boolean | null;
-  classification?: "likely_benign_other" | "possible_external_assistance" | "inconclusive" | null;
-  attributedTo?: "main" | "other" | "mixed" | "unknown" | null;
-  confidence?: number | null;
-  rationale?: string | null;
-  recommendedReviewPriority?: "low" | "normal" | "high" | null;
-}
-
 export interface AnalysisResult {
-  schemaVersion?: "1.0" | "1.1" | "1.2";
+  schemaVersion?: "2.0";
   status: "completed" | "failed";
   processedAt: string;
   processingMs: number;
   models: Record<string, string | null>;
   audio: { durationSeconds: number; rmsDbfs: number; peakDbfs: number } | null;
   speech: { available: boolean; reason?: string | null; verified?: boolean; speechSeconds?: number; segments?: Span[] };
-  transcription: {
-    available: boolean;
-    reason?: string | null;
-    language?: string | null;
-    languageProbability?: number | null;
-    text?: string;
-    segments?: (Span & { text: string })[];
-  };
   diarization: { available: boolean; reason?: string | null; speakerCount?: number | null; distinctVoices?: number | null };
   findings: Finding[];
   error: { code: string; message: string } | null;
   observations?: Observation[];
-  aiReview?: AiReview | null;
 }
 
 

@@ -1,16 +1,3 @@
-"""Diagnostic (read-only): where does a candidate's speech go between VAD and CAM++, and how do the resulting voices
-score against the enrolled references?
-
-Runs the real installed models (Silero VAD, pyannote community-1, CAM++) on the saved exam clips, with the same
-preprocessing as the service (audio_utils.normalize_quiet), and writes one structured JSON report. It changes nothing:
-no Redis writes, no database writes, no application logging of audio or embeddings. Emails are never written - each
-enrolled reference is identified by a short hash of its Redis key.
-
-    python scripts/diagnose_voice.py --out <restricted temp folder> [--limit N] [--session ses_...]
-
-Writes <out>/voice_diagnostic.json (durations, counts, similarities) and <out>/voice_embeddings.npz (the CAM++
-embeddings, biometric: keep the folder private and delete it when the investigation is over).
-"""
 from __future__ import annotations
 
 import argparse
@@ -61,7 +48,6 @@ def intersect_seconds(a, b) -> float:
 
 
 class Embedder:
-    """CAM++ with bookkeeping: every embedding gets an id and lands in the .npz, never in the JSON."""
 
     def __init__(self, speaker: SpeakerEmbeddingModel, refs: dict[str, np.ndarray]):
         self.speaker, self.refs, self.store = speaker, refs, {}
@@ -89,10 +75,6 @@ def pairwise(emb_store, items: list[dict]) -> list[dict]:
 
 
 def within_speaker(speaker: SpeakerEmbeddingModel, samples, spans, piece_seconds: float = 1.5) -> dict:
-    """Evidence only (decides nothing): could ONE diarized speaker hide two voices? The speaker's clean speech is cut
-    into consecutive non-overlapping pieces of piece_seconds, each embedded with CAM++ and compared with the others.
-    The best split of the pieces into two groups (largest within-minus-between similarity) is reported. Only
-    similarities are written - these embeddings are not stored."""
     audio = slice_spans(samples, spans)
     n = int(len(audio) // (piece_seconds * SAMPLE_RATE))
     out = {"pieceSeconds": piece_seconds, "pieces": n}
@@ -123,7 +105,6 @@ def within_speaker(speaker: SpeakerEmbeddingModel, samples, spans, piece_seconds
 
 
 def raw_segmentation(seg, activation: float, min_speaker_seconds: float) -> dict:
-    """Per window: which local speaker labels are active, for how long, and which survive the per-window filter."""
     data, windows = seg.data, seg.sliding_window
     n_chunks, n_frames, n_local = data.shape
     out = []
@@ -198,7 +179,6 @@ def load_references(settings) -> tuple[dict[str, np.ndarray], list[dict]]:
 
 
 def likely_reference(ref_meta, session_created: str) -> str | None:
-    """The newest reference registered before the session started (enrollment happens right before the exam)."""
     created = session_created.replace(" ", "T")
     earlier = [m for m in ref_meta if (m["registeredAt"] or "") <= created + "Z"]
     return earlier[-1]["ref"] if earlier else None

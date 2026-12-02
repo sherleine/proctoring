@@ -1,6 +1,3 @@
-"""The pyannote-derived VAD signal (DiarizationResult.speech_segments): fake segmentation output in, the union of
-every local speaker's activity out - with the same gap closing / short-piece dropping as the speaker turns.
-_interpret() is pure (no model): it only reads the segmentation scores and the window layout."""
 from types import SimpleNamespace
 
 import numpy as np
@@ -14,7 +11,6 @@ LOCAL = 3
 
 
 def interpret(active: dict[int, list[tuple[float, float]]], **config):
-    """active: local speaker -> spans (seconds) where its segmentation score is above the activation threshold."""
     data = np.zeros((1, FRAMES, LOCAL), dtype=np.float32)
     for k, spans in active.items():
         for s, e in spans:

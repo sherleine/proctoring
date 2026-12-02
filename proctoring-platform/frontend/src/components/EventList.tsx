@@ -37,7 +37,6 @@ function VoiceBadge({ check }: { check?: VoiceCheck }) {
 function EventRow({ event, now, onRetry }: { event: LocalEvent; now: number; onRetry: (id: string) => void }) {
   const info = describe(event, now);
   const audioUrl = useObjectUrl(event.wav);
-  const transcript = event.result?.transcription;
   return (
     <li className="event">
       <div className="event-head">
@@ -53,7 +52,6 @@ function EventRow({ event, now, onRetry }: { event: LocalEvent; now: number; onR
       </div>
       <VoiceBadge check={event.voiceCheck} />
       <ObservationList result={event.result} voiceCheck={event.voiceCheck} />
-      {transcript?.available && transcript.text && <blockquote className="transcript">“{transcript.text}”</blockquote>}
     </li>
   );
 }

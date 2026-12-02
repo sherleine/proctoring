@@ -1,4 +1,3 @@
-"""/health/live and /health/ready."""
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 

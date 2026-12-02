@@ -1,4 +1,3 @@
-"""The analysis result published for each event (analysis-result.v1.json) and the stream envelope."""
 import json
 import uuid
 from typing import Literal
@@ -38,24 +37,6 @@ class SpeechStage(BaseModel):
     segments: list[Span] = Field(default_factory=list)
 
 
-class TranscriptSegment(Span):
-    text: str
-    speaker: str | None = None
-    avgLogprob: float | None = None
-    noSpeechProb: float | None = None
-
-
-class TranscriptionStage(BaseModel):
-    """Required by the analysis-result contract. This service has no speech-to-text, so it is always
-    available=false with the reason (see ProcessingPipelineService.TRANSCRIPTION_NOT_RUN)."""
-    available: bool
-    reason: str | None = None
-    language: str | None = None
-    languageProbability: float | None = None
-    text: str = ""
-    segments: list[TranscriptSegment] = Field(default_factory=list)
-
-
 class DiarizationStage(BaseModel):
     available: bool = False
     reason: str | None = "Speaker diarization was not run for this event"
@@ -82,21 +63,8 @@ class ErrorInfo(BaseModel):
     deliveryCount: int | None = None
 
 
-class AiReview(BaseModel):
-    """Optional in the analysis-result contract (1.2). This service has no LLM review, so it is always
-    attempted=false with the reason (see ProcessingPipelineService.AI_REVIEW_NOT_RUN)."""
-    attempted: bool
-    reason: str | None = None
-    modelValid: bool | None = None
-    classification: Literal["likely_benign_other", "possible_external_assistance", "inconclusive"] | None = None
-    attributedTo: Literal["main", "other", "mixed", "unknown"] | None = None
-    confidence: float | None = None
-    rationale: str | None = None
-    recommendedReviewPriority: Literal["low", "normal", "high"] | None = None
-
-
 class AnalysisResult(BaseModel):
-    schemaVersion: Literal["1.0", "1.1", "1.2"] = "1.2"
+    schemaVersion: Literal["2.0"] = "2.0"
     eventId: str
     sessionId: str
     candidateId: str
@@ -106,14 +74,10 @@ class AnalysisResult(BaseModel):
     models: dict[str, str | None]
     audio: AudioInfo | None
     speech: SpeechStage
-    transcription: TranscriptionStage
     diarization: DiarizationStage = Field(default_factory=DiarizationStage)
     findings: list[Finding] = Field(default_factory=list)
     error: ErrorInfo | None = None
-    # contract 1.1
     observations: list[dict] = Field(default_factory=list)
-    # contract 1.2
-    aiReview: AiReview | None = None
 
     def to_payload(self) -> dict:
         payload = self.model_dump(mode="json", exclude_none=False)
@@ -127,13 +91,11 @@ class AnalysisResult(BaseModel):
 
 def failed_result(session_id: str, event_id: str, candidate_id: str, code: str, message: str,
                   retryable: bool, delivery_count: int, processing_ms: float = 0.0) -> AnalysisResult:
-    """A failure result: no stage output is invented, every stage says why it is unavailable."""
     reason = f"Not analysed: {code}"
     return AnalysisResult(
         eventId=event_id, sessionId=session_id, candidateId=candidate_id, status="failed",
         processingMs=processing_ms, models={}, audio=None,
         speech=SpeechStage(available=False, reason=reason),
-        transcription=TranscriptionStage(available=False, reason=reason),
         diarization=DiarizationStage(available=False, reason=reason),
         error=ErrorInfo(code=code, message=message[:500], retryable=retryable, deliveryCount=delivery_count))
 
@@ -146,7 +108,6 @@ def started_payload(session_id: str, event_id: str, delivery_count: int, worker:
 
 
 def envelope(message_type: str, session_id: str, event_id: str, payload: dict) -> dict[str, str]:
-    """The eight flat string fields of a stream entry (stream-envelope.v1.json)."""
     return {
         "messageType": message_type,
         "schemaVersion": "1",

@@ -15,8 +15,6 @@ export interface EventVerdict {
   reasons: string[];
 }
 
-const ASSISTANCE_CLASSIFICATIONS: ReadonlySet<string> = new Set(["possible_external_assistance"]);
-
 export interface ReviewSummary {
   valid: boolean;
   /** false: the clip had too little speech to be checked for other voices. */
@@ -24,27 +22,16 @@ export interface ReviewSummary {
   reason: string;
 }
 
-function aiContext(aiReview: AnalysisResult["aiReview"]): string {
-  if (aiReview?.attempted && aiReview.modelValid && aiReview.rationale) return ` AI review: ${aiReview.rationale}`;
-  if (aiReview?.attempted) return " AI review did not complete.";
-  return "";
-}
-
-/** The "other voices" check, from the analysis' Tier 1 observations. The AI service no longer runs an AI review;
- *  the aiReview handling only matters for results stored before it was removed (it can raise, never clear). */
+/** The "other voices" check, from the analysis' Tier 1 observations. */
 export function summarize(result: AnalysisResult): ReviewSummary {
   const flags = (result.observations ?? []).filter((o) => o.category === "review").map((o) => o.observationType as string);
-  const aiReview = result.aiReview ?? null;
   const checked = result.diarization?.available ?? true;
 
   if (flags.length > 0) {
     const counts = new Map<string, number>();
     for (const flag of flags) counts.set(flag, (counts.get(flag) ?? 0) + 1);
     const flaggedBy = "Flagged by Tier 1: " + [...counts].map(([f, n]) => (n > 1 ? `${f} (x${n})` : f)).join(", ") + ".";
-    return { valid: false, checked: true, reason: `${flaggedBy}${aiContext(aiReview)}`.trim() };
-  }
-  if (aiReview?.attempted && aiReview.modelValid && aiReview.classification && ASSISTANCE_CLASSIFICATIONS.has(aiReview.classification)) {
-    return { valid: false, checked, reason: `Flagged by AI review as possible external assistance.${aiContext(aiReview)}`.trim() };
+    return { valid: false, checked: true, reason: flaggedBy };
   }
   if (!checked) {
     return { valid: true, checked: false, reason: `Not checked for other voices: ${result.diarization?.reason ?? "not enough speech"}.` };

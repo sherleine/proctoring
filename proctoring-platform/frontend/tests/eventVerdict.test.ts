@@ -9,7 +9,7 @@ function result(opts: { flags?: string[]; diarized?: boolean } = {}): AnalysisRe
   const { flags = [], diarized = true } = opts;
   return {
     status: "completed", processedAt: "", processingMs: 1, models: {}, audio: null,
-    speech: { available: true }, transcription: { available: false },
+    speech: { available: true },
     diarization: diarized ? { available: true } : { available: false, reason: "Less than 1.0 s of verified speech: not diarized" },
     findings: [], error: null,
     observations: flags.map((t) => ({ observationType: t, category: "review" }) as unknown as Observation),

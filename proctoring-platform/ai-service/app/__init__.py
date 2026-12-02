@@ -1,4 +1,3 @@
-"""Proctoring AI service. Builds the main router (mounted by main.py) from every feature router."""
 import os
 
 # NumPy's OpenBLAS reserves a buffer per CPU thread when it is first imported; on many-core laptops this can

@@ -1,13 +1,3 @@
-"""pyannote speaker diarization -> anonymous speaker turns, overlaps and each speaker's exclusive speech.
-
-Two modes (DIARIZATION_MODE):
-- "full" (default): the complete pyannote pipeline - segmentation, then speaker embeddings and clustering - so the
-  local speaker labels of different windows are joined by what the voices sound like.
-- "segmentation" (legacy, kept for comparison until full mode passes regression): only the segmentation step, with
-  local labels joined across windows by when they are active (IoU stitching in _interpret). It can split one voice
-  into two "speakers".
-Both modes apply the same filters afterwards (min_speaker_seconds, merge_gap_seconds, min_turn_seconds,
-min_overlap_seconds), so the only difference is how speech is assigned to speakers."""
 from __future__ import annotations
 
 import logging
@@ -134,10 +124,6 @@ class DiarizationModel:
 
     def _from_turns(self, raw: dict[str, list[tuple[float, float]]], duration: float,
                     samples: np.ndarray) -> DiarizationResult:
-        """Full-pipeline speaker turns (pyannote labels -> seconds, overlap moments included in every speaker who
-        talks) -> DiarizationResult: short pauses closed, short pieces dropped, speakers below min_speaker_seconds
-        dropped, overlap = two kept speakers at once (at least min_overlap_seconds), exclusive speech = a speaker's
-        speech outside any overlap."""
         cfg = self.config
         n_grid = _grid_size(duration)
         any_speech = _mask([span for spans in raw.values() for span in spans], n_grid)
@@ -157,7 +143,6 @@ class DiarizationModel:
                                  speech_segments=_segments(any_speech, duration, cfg))
 
     def _interpret(self, data: np.ndarray, windows, duration: float, samples: np.ndarray) -> DiarizationResult:
-        """Segmentation-only mode: per-window local speakers, stitched across overlapping windows by IoU."""
         cfg = self.config
         n_chunks, n_frames, n_local = data.shape
         n_grid = _grid_size(duration)
@@ -264,7 +249,6 @@ def _grid_size(duration: float) -> int:
 
 
 def _mask(spans, n_grid: int) -> np.ndarray:
-    """(start, end) second spans -> a boolean mask on the GRID_SECONDS grid."""
     mask = np.zeros(n_grid, dtype=bool)
     for s, e in spans:
         mask[max(0, int(s / GRID_SECONDS)):min(n_grid, int(np.ceil(e / GRID_SECONDS)))] = True
@@ -272,8 +256,6 @@ def _mask(spans, n_grid: int) -> np.ndarray:
 
 
 def _segments(mask: np.ndarray, duration: float, cfg: DiarizationConfig) -> list[tuple[float, float]]:
-    """Mask -> (start, end) seconds, with pauses shorter than merge_gap_seconds closed and pieces shorter than
-    min_turn_seconds dropped."""
     out: list[list[float]] = []
     idx = np.flatnonzero(np.diff(np.concatenate([[0], mask.astype(np.int8), [0]])))
     for s, e in zip(idx[0::2], idx[1::2]):
