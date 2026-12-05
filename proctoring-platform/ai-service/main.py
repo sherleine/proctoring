@@ -36,7 +36,8 @@ class Runtime:
                               threads=settings.diarization_threads,
                               min_speaker_seconds=settings.diarization_min_speaker_seconds,
                               merge_gap_seconds=settings.diarization_merge_gap_seconds,
-                              min_overlap_seconds=settings.diarization_min_overlap_seconds),
+                              min_overlap_seconds=settings.diarization_min_overlap_seconds,
+                              min_turn_seconds=settings.diarization_min_turn_seconds),
             token=settings.hf_token.get_secret_value() if settings.hf_token else None,
         ) if settings.diarization_enabled else None
         self.rules = RulesConfig(overlap_min_seconds=settings.overlap_min_seconds, multiple_from_overlap=settings.multiple_from_overlap,
