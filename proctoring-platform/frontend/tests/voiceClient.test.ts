@@ -23,6 +23,15 @@ describe("VoiceClient", () => {
     expect((form.get("voice") as File).type).toBe("audio/wav");
   });
 
+  it("checks enrollment status for the exact email and exam", async () => {
+    const seen: { url?: string; init?: RequestInit }[] = [];
+    const result = await new VoiceClient("http://ai", fakeFetch(200, { enrolled: true }, seen))
+      .enrollmentStatus(" a@example.com ", " exam-1 ");
+    expect(result.enrolled).toBe(true);
+    expect(seen[0].url).toBe("http://ai/voice/enrollment?emailid=a%40example.com&examid=exam-1");
+    expect(seen[0].init?.method).toBe("GET");
+  });
+
   it("enrolls through POST /voice/enroll with the exam id, never through /voice/verify", async () => {
     const seen: { url?: string; init?: RequestInit }[] = [];
     const result = await new VoiceClient("http://ai", fakeFetch(200, { enrolled: true, status: "registered" }, seen))
