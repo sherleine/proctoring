@@ -12,7 +12,7 @@ torchaudio==2.11.1+cpu
 silero-vad==6.2.3
 # Speaker embeddings (CAM++ ONNX, Apache-2.0); the model file itself is fetched by scripts/fetch_models.py
 sherpa-onnx==2.0.3
-# Speaker turns + overlap (pyannote community-1, model CC-BY-4.0, gated: HF_TOKEN in .env for the first download).
+# Speaker turns + overlap (custom pyannote 3.1 config: MIT segmentation + Apache-2.0 WeSpeaker embedding).
 # Telemetry is forced off in app/__init__.py (PYANNOTE_METRICS_ENABLED=false).
 pyannote.audio==4.1.1
 
