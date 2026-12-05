@@ -6,8 +6,10 @@
 import type { VoiceCheck } from "../storage/eventStore";
 import type { AnalysisResult } from "../types/contracts";
 
-// needs-review: the voice was compared but neither matched nor ruled out (inconclusive). Not a violation, and never
-// shown as Valid: the voice was not verified.
+// valid: only when the voice was positively matched to the enrolled voice and no other voices were found.
+// needs-review: the voice was compared but neither matched nor ruled out (inconclusive). Not a violation.
+// not-checked: the voice was not verified (too little speech, no enrollment, check failed or missing). Not a
+// violation, and never shown as Valid.
 export type Verdict = "invalid" | "valid" | "needs-review" | "not-checked" | "pending";
 
 export interface EventVerdict {
@@ -61,12 +63,14 @@ export function eventVerdict(result: AnalysisResult | null, voiceCheck: VoiceChe
 
   const voiceMatched = voiceCheck?.state === "done" && voiceCheck.status === "match";
   const voiceInconclusive = voiceCheck?.state === "done" && voiceCheck.status === "inconclusive";
+  const voiceNotEnrolled = voiceCheck?.state === "done" && voiceCheck.status === "not_enrolled";
   const voiceNote = voiceMatched ? "The voice matches the enrolled voice."
     : voiceInconclusive ? "The voice was not verified: it could not be confidently matched or ruled out."
+    : voiceNotEnrolled ? "The voice was not verified: no voice is enrolled for this exam."
     : voiceCheck?.state === "done" ? "The voice could not be verified (not enough speech)."
     : voiceCheck?.state === "error" ? "The voice check failed." : null;
-  const reasons = [voiceNote, analysis.reason].filter((r): r is string => r !== null);
+  const reasons = [voiceNote ?? "The voice was not checked.", analysis.reason].filter((r): r is string => r !== null);
   if (voiceInconclusive) return { verdict: "needs-review", reasons };
-  // Valid only when something was actually checked: the voice matched, or other voices were ruled out.
-  return { verdict: voiceMatched || analysis.checked ? "valid" : "not-checked", reasons };
+  // Valid only when the voice itself was verified; ruling out other voices alone is not enough.
+  return { verdict: voiceMatched ? "valid" : "not-checked", reasons };
 }

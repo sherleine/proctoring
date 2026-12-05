@@ -34,3 +34,17 @@ class FakeRedis:
             return False
         self.ttls[key] = seconds
         return True
+
+    def delete(self, *keys):
+        removed = 0
+        for key in keys:
+            removed += self.data.pop(key, None) is not None
+            self.ttls.pop(key, None)
+        return removed
+
+    def advance(self, seconds: int):
+        """Moves the clock: keys whose TTL runs out are dropped, as Redis would."""
+        for key in list(self.ttls):
+            self.ttls[key] -= seconds
+            if self.ttls[key] <= 0:
+                self.delete(key)

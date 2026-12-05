@@ -36,7 +36,7 @@ class ScoreScale:
 
 @dataclass(frozen=True)
 class RulesConfig:
-    overlap_min_seconds: float = 1.0       # total overlap needed for OVERLAPPING_SPEECH_DETECTED
+    overlap_min_seconds: float = 2.0       # total overlap needed for OVERLAPPING_SPEECH_DETECTED
     multiple_from_overlap: bool = True     # overlap alone supports MULTIPLE_SPEAKERS_DETECTED (two people at once)
     background_level_db: float = 10.0      # a non-main speaker this much quieter than the main speaker = background
     min_voice_seconds: float = 1.5         # non-overlapping speech needed before a speaker's voice is compared

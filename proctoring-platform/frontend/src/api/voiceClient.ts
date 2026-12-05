@@ -1,10 +1,10 @@
-// AI service voice endpoint: POST /voice/verify. The first clean recording for an email becomes its enrolled voice;
-// every later speech clip is compared with it. Audio only: the clips sent here are the same 16 kHz mono WAV files
-// the exam already records.
+// AI service voice endpoints. POST /voice/enroll stores the enrollment recording as the reference voice for this exam
+// and email (replacing any earlier one); POST /voice/verify compares an exam clip with it and never changes it.
+// Audio only: the clips sent here are the same 16 kHz mono WAV files the exam already records.
 import type { VoiceStatus } from "../storage/eventStore";
 
 export interface VerifyResult {
-  /** Whether a reference voice is registered for this email after this request. */
+  /** Whether a reference voice is enrolled for this exam and email after this request. */
   enrolled: boolean;
   valid: boolean;
   verified: boolean;
@@ -26,15 +26,24 @@ export class VoiceApiError extends Error {
 export class VoiceClient {
   constructor(private readonly baseUrl: string, private readonly fetchImpl: typeof fetch = (...a) => fetch(...a)) {}
 
-  /** Enrolls the voice if the email has none yet; otherwise compares it with the enrolled voice. */
-  async verify(email: string, examId: string, wav: Blob, name = "clip.wav"): Promise<VerifyResult> {
+  /** Stores this recording as the exam's reference voice. Success only when status is "registered". */
+  enroll(email: string, examId: string, wav: Blob, name = "enrollment.wav"): Promise<VerifyResult> {
+    return this.post("enroll", email, examId, wav, name);
+  }
+
+  /** Compares a clip with the voice enrolled for this exam (status "not_enrolled" when there is none). */
+  verify(email: string, examId: string, wav: Blob, name = "clip.wav"): Promise<VerifyResult> {
+    return this.post("verify", email, examId, wav, name);
+  }
+
+  private async post(path: "enroll" | "verify", email: string, examId: string, wav: Blob, name: string): Promise<VerifyResult> {
     const form = new FormData();
     form.append("emailid", email);
     form.append("examid", examId);
     form.append("voice", new Blob([wav], { type: "audio/wav" }), name);
     let response: Response;
     try {
-      response = await this.fetchImpl(`${this.baseUrl}/voice/verify`, { method: "POST", body: form });
+      response = await this.fetchImpl(`${this.baseUrl}/voice/${path}`, { method: "POST", body: form });
     } catch {
       throw new VoiceApiError(0, "The voice verification service is not reachable.");
     }

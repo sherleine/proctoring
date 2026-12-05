@@ -14,8 +14,11 @@ log = logging.getLogger(__name__)
 # Outcome of the voice analysis, with or without a reference ("status" in the response).
 STATUS_INSUFFICIENT_SPEECH = "insufficient_speech"  # no speech, or too little to compare voices
 STATUS_MULTIPLE_SPEAKERS = "multiple_speakers"      # diarization: more than one voice, or overlapping speech
-# No reference yet: this recording became the reference
+STATUS_UNUSABLE_AUDIO = "unusable_audio"            # enrollment only: distorted audio or no valid voice embedding
+# Enrollment (POST /voice/enroll): this recording is now the exam's reference voice
 STATUS_REGISTERED = "registered"
+# Verification without a reference for this exam and candidate: nothing compared, nothing stored
+STATUS_NOT_ENROLLED = "not_enrolled"
 # Compared with the reference
 STATUS_MATCH = "match"
 STATUS_MISMATCH = "mismatch"
@@ -33,8 +36,58 @@ DESCRIPTIONS = {
                               "of the voices matches the registered candidate.",
     STATUS_INSUFFICIENT_SPEECH: "There was not enough clear speech to verify the candidate's voice. This is not a "
                                 "successful match.",
+    STATUS_UNUSABLE_AUDIO: "The recording could not be used as the reference voice. Please record again.",
+    STATUS_NOT_ENROLLED: "No voice is enrolled for this candidate and exam, so the voice was not verified. This is "
+                         "not a successful match, and not a violation by itself.",
 }
 FLAGGED_STATUSES = frozenset({STATUS_MISMATCH, STATUS_MULTIPLE_SPEAKERS})
+
+
+@dataclass(frozen=True)
+class EnrollmentConfig:
+    # single-voice speech needed for a reference. A ~20 s reference separated the candidate's own clips from a
+    # different voice far better than a ~9 s one (own worst clip 0.41 -> 0.50 against it).
+    min_voice_seconds: float = 12.0
+    max_clipped_ratio: float = 0.01    # more clipped samples than this = distorted recording
+
+
+def enrollment_config(runtime) -> EnrollmentConfig:
+    return getattr(runtime, "enrollment", None) or EnrollmentConfig()
+
+
+@dataclass(frozen=True)
+class ConsistencyConfig:
+    """Second-voice check that does not depend on diarization (which often merges a background voice into the
+    candidate's). The voice is cut into pieces; one voice gives pieces that agree with each other, two voices do not.
+    Labelled clips: one voice 0.12-0.51 (median similarity between pieces), two voices 0.03-0.34. Below min_median
+    a match is only "needs review" - never Invalid on this signal alone."""
+    min_median: float = 0.23           # below this: possible second voice (-1 disables the check)
+    piece_seconds: float = 1.5
+    hop_seconds: float = 0.75
+    min_pieces: int = 3
+
+
+def consistency_config(runtime) -> ConsistencyConfig:
+    return getattr(runtime, "consistency", None) or ConsistencyConfig()
+
+
+def voice_consistency(speaker, voice: np.ndarray, cfg: ConsistencyConfig) -> float | None:
+    size, hop = int(cfg.piece_seconds * SAMPLE_RATE), int(cfg.hop_seconds * SAMPLE_RATE)
+    pieces = []
+    for start in range(0, len(voice) - size + 1, hop):
+        try:
+            pieces.append(speaker.embed(voice[start:start + size]))
+        except ValueError:
+            continue
+    if len(pieces) < cfg.min_pieces:
+        return None
+    gap = max(1, round(cfg.piece_seconds / cfg.hop_seconds))  # only pieces that do not overlap are compared
+    sims = [float(pieces[i] @ pieces[j]) for i in range(len(pieces)) for j in range(i + gap, len(pieces))]
+    return round(float(np.median(sims)), 4) if sims else None
+
+
+def _inconsistent(a: "VoiceAnalysis", cfg: ConsistencyConfig) -> bool:
+    return a.consistency is not None and a.consistency < cfg.min_median
 
 
 @dataclass
@@ -47,6 +100,8 @@ class VoiceAnalysis:
     voice_seconds: float         # the single voice's speech that was (or would be) embedded
     embedding: np.ndarray | None = None
     vad_shadow: dict | None = None  # Silero vs pyannote-derived VAD, for logging only (see vad_shadow())
+    embedding_failed: bool = False  # enough voice, but CAM++ produced no usable embedding
+    consistency: float | None = None  # median similarity between 1.5 s pieces of the voice (None: too short)
 
 
 def vad_shadow(vad, diarization) -> dict:
@@ -125,9 +180,12 @@ def analyse_voice(runtime, wav_bytes: bytes) -> VoiceAnalysis:
         return too_short
     try:
         embedding = runtime.speaker.embed(voice)
-    except ValueError:
-        return too_short
-    return VoiceAnalysis(None, None, vad.speech_seconds, 1, 0.0, voice_seconds, embedding, vad_shadow=shadow)
+    except ValueError as exc:
+        return VoiceAnalysis(STATUS_INSUFFICIENT_SPEECH, f"No voice embedding could be computed ({exc}).",
+                             vad.speech_seconds, 1, 0.0, voice_seconds, vad_shadow=shadow, embedding_failed=True)
+    consistency = voice_consistency(runtime.speaker, voice, consistency_config(runtime))
+    return VoiceAnalysis(None, None, vad.speech_seconds, 1, 0.0, voice_seconds, embedding, vad_shadow=shadow,
+                         consistency=consistency)
 
 
 def _store_call(fn, *args):
@@ -139,23 +197,68 @@ def _store_call(fn, *args):
 
 def _common(a: VoiceAnalysis) -> dict:
     return {"distinctVoices": a.speaker_count, "speechSeconds": round(a.speech_seconds, 2),
-            "overlapSeconds": a.overlap_seconds, "voiceSeconds": a.voice_seconds}
+            "overlapSeconds": a.overlap_seconds, "voiceSeconds": a.voice_seconds, "voiceConsistency": a.consistency}
 
 
-def _register(runtime, exam_id: str, email_id: str, a: VoiceAnalysis) -> dict | None:
-    if a.status is not None:  # nothing stored: the candidate records again
-        status, reason = a.status, f"{a.reason} No reference voice is registered yet: please record again, alone and clearly."
-    elif _store_call(runtime.voice_reference_store.register_if_absent, email_id, a.embedding, runtime.speaker.model_id):
-        status, reason = STATUS_REGISTERED, "No reference voice was registered for this email; this voice is now the reference."
-    else:
-        return None
-    enrolled = status == STATUS_REGISTERED
-    log.info("Voice enrollment decided", extra={"examId": exam_id, "emailId": email_id, "status": status,
-                                                 "distinctVoices": a.speaker_count, "voiceSeconds": a.voice_seconds})
+def _response(runtime, a: VoiceAnalysis | None, *, enrolled: bool, status: str, reason: str) -> dict:
+    """A response with nothing compared (enrollment outcomes and not_enrolled)."""
+    common = _common(a) if a is not None else {"distinctVoices": None, "speechSeconds": 0.0, "overlapSeconds": 0.0,
+                                               "voiceSeconds": 0.0, "voiceConsistency": None}
     return {"enrolled": enrolled, "valid": False, "verified": False, "status": status, "proctoringFlagged": False,
-            "description": DESCRIPTIONS[status], "reason": reason, **_common(a), "similarity": None,
+            "description": DESCRIPTIONS[status], "reason": reason, **common, "similarity": None,
             "threshold": runtime.scale.same, "mismatchThreshold": None, "combinedClips": 0,
             "combinedVoiceSeconds": None}
+
+
+def _enrollment_problem(cfg: EnrollmentConfig, clipped: float, a: VoiceAnalysis,
+                        consistency: ConsistencyConfig) -> tuple[str, str] | None:
+    if clipped > cfg.max_clipped_ratio:
+        return STATUS_UNUSABLE_AUDIO, (f"The recording is distorted ({clipped:.1%} of the audio is clipped). Move a "
+                                       "little away from the microphone or speak more softly.")
+    if a.embedding_failed:
+        return STATUS_UNUSABLE_AUDIO, a.reason
+    if a.status is not None:
+        return a.status, a.reason
+    if a.voice_seconds < cfg.min_voice_seconds:
+        return STATUS_INSUFFICIENT_SPEECH, (f"Only {a.voice_seconds:.1f} s of the voice could be used; at least "
+                                            f"{cfg.min_voice_seconds:.1f} s is needed to enroll.")
+    if _inconsistent(a, consistency):
+        return STATUS_MULTIPLE_SPEAKERS, (f"The recording does not sound like one voice throughout (consistency "
+                                          f"{a.consistency:.2f}, below {consistency.min_median:.2f}): another voice "
+                                          "may be mixed in.")
+    e = a.embedding
+    if e is None or not np.all(np.isfinite(e)) or abs(float(np.linalg.norm(e)) - 1.0) > 1e-3:
+        return STATUS_UNUSABLE_AUDIO, "No valid voice embedding could be computed from this recording."
+    return None
+
+
+def enroll(runtime, exam_id: str, email_id: str, raw: bytes, filename: str) -> dict:
+    """Validates the recording and stores it as the exam's reference voice, replacing any previous one.
+
+    Succeeds (enrolled=true, status registered) only once Redis has stored the reference; a Redis failure is a 503,
+    and an unusable recording stores nothing (enrolled=false) and asks the candidate to record again."""
+    _ensure_models(runtime)
+    wav = _to_wav(raw, filename)
+    cfg = enrollment_config(runtime)
+    clipped = audio_utils.clipped_ratio(audio_utils.decode_wav(wav).samples)
+    a = analyse_voice(runtime, wav)
+    _log_vad_shadow("enroll", exam_id, email_id, a)
+    problem = _enrollment_problem(cfg, clipped, a, consistency_config(runtime))
+    if problem is not None:
+        status, reason = problem
+        log.info("Voice enrollment rejected", extra={"examId": exam_id, "emailId": email_id, "status": status,
+                                                      "distinctVoices": a.speaker_count, "voiceSeconds": a.voice_seconds,
+                                                      "clippedRatio": round(clipped, 4)})
+        return _response(runtime, a, enrolled=False, status=status,
+                         reason=f"{reason} Nothing was stored: please record again, alone and clearly.")
+    reference = _store_call(runtime.voice_reference_store.enroll, exam_id, email_id, a.embedding,
+                            runtime.speaker.model_id, a.voice_seconds)
+    log.info("Voice enrollment decided", extra={"examId": exam_id, "emailId": email_id, "status": STATUS_REGISTERED,
+                                                 "referenceId": reference.reference_id,
+                                                 "distinctVoices": a.speaker_count, "voiceSeconds": a.voice_seconds})
+    return _response(runtime, a, enrolled=True, status=STATUS_REGISTERED,
+                     reason=f"This voice ({a.voice_seconds:.1f} s) is now the reference voice for this exam; any "
+                            "earlier enrollment for this exam was replaced.")
 
 
 def _decide(similarity: float, voice_seconds: float, scale) -> tuple[str, str, float | None]:
@@ -178,7 +281,9 @@ def _combine_with_recent(recent: list[tuple[np.ndarray, float]], a: VoiceAnalysi
     for embedding, clip_seconds in recent:
         if seconds >= scale.confident_seconds:
             break
-        if float(embedding @ a.embedding) <= scale.different:  # another voice: never mixed in
+        # Only clips that are clearly the same voice are mixed in. "Not clearly different" is not enough: another
+        # person's 1.6 s clip (0.25 to the candidate's previous clip) was outweighed by it and shown as a match.
+        if float(embedding @ a.embedding) < scale.same:
             continue
         total, seconds, added = total + embedding * clip_seconds, seconds + clip_seconds, added + 1
     if added == 0 or seconds < scale.confident_seconds:
@@ -189,14 +294,18 @@ def _combine_with_recent(recent: list[tuple[np.ndarray, float]], a: VoiceAnalysi
 def verify(runtime, exam_id: str, email_id: str, raw: bytes, filename: str) -> dict:
     _ensure_models(runtime)
     store = runtime.voice_reference_store
-    reference = _store_call(store.get, email_id)
-    a = analyse_voice(runtime, _to_wav(raw, filename))
-    _log_vad_shadow("enroll" if reference is None else "verify", exam_id, email_id, a)
-    if reference is None:
-        registered = _register(runtime, exam_id, email_id, a)
-        if registered is not None:
-            return registered
-        reference = _store_call(store.get, email_id)
+    stored = _store_call(store.get, exam_id, email_id)
+    wav = _to_wav(raw, filename)
+    if stored is None:  # verification never creates a reference: the candidate has to enroll for this exam
+        log.info("Voice verification decided", extra={"examId": exam_id, "emailId": email_id,
+                                                       "status": STATUS_NOT_ENROLLED, "valid": False,
+                                                       "proctoringFlagged": False})
+        return _response(runtime, None, enrolled=False, status=STATUS_NOT_ENROLLED,
+                         reason="No voice is enrolled for this candidate and exam (never enrolled, or the enrollment "
+                                "expired). Enroll before the exam.")
+    reference = stored.embedding
+    a = analyse_voice(runtime, wav)
+    _log_vad_shadow("verify", exam_id, email_id, a)
 
     scale = runtime.scale
     similarity, different, combined_clips, combined_seconds = None, None, 0, None
@@ -209,7 +318,7 @@ def verify(runtime, exam_id: str, email_id: str, raw: bytes, filename: str) -> d
         similarity = float(a.embedding @ reference)  # both L2-normalised: dot product = cosine similarity
         status, reason, different = _decide(similarity, a.voice_seconds, scale)
         if status == STATUS_INCONCLUSIVE and different is None:
-            combined = _combine_with_recent(_store_call(store.recent, email_id), a, scale)
+            combined = _combine_with_recent(_store_call(store.recent, exam_id, email_id), a, scale)
             if combined is not None:
                 embedding, combined_seconds, combined_clips = combined
                 clip_similarity, similarity = similarity, float(embedding @ reference)
@@ -217,14 +326,26 @@ def verify(runtime, exam_id: str, email_id: str, raw: bytes, filename: str) -> d
                 reason = (f"This clip alone has only {a.voice_seconds:.1f} s of voice (similarity "
                           f"{clip_similarity:.3f}); judged together with {combined_clips} recent clip(s) of the same "
                           f"voice ({combined_seconds:.1f} s in total): {combined_reason}")
-        _store_call(store.add_recent, email_id, a.embedding, a.voice_seconds)
+        ccfg = consistency_config(runtime)
+        if _inconsistent(a, ccfg) and status in (STATUS_MATCH, STATUS_INCONCLUSIVE):
+            note = (f"The clip does not sound like one voice throughout (consistency {a.consistency:.2f}, below "
+                    f"{ccfg.min_median:.2f}): another voice may be mixed in. Needs review.")
+            if status == STATUS_MATCH:  # never Valid when a second voice may be present
+                status, reason = STATUS_INCONCLUSIVE, f"Similarity {similarity:.3f} matches the registered voice, but: {note}"
+            else:
+                reason = f"{reason} Also: {note}"
+        # Only clips that matched on their own are kept to judge later short clips with: a clip that was itself
+        # unverified (it may hold another voice) must not decide the next one.
+        if status == STATUS_MATCH and combined_clips == 0:
+            _store_call(store.add_recent, exam_id, email_id, a.embedding, a.voice_seconds)
     valid = status == STATUS_MATCH
     flagged = status in FLAGGED_STATUSES
     log.info("Voice verification decided", extra={"examId": exam_id, "emailId": email_id, "status": status,
-                                                   "valid": valid, "proctoringFlagged": flagged,
+                                                   "referenceId": stored.reference_id, "valid": valid, "proctoringFlagged": flagged,
                                                    "distinctVoices": a.speaker_count, "similarity": similarity,
                                                    "voiceSeconds": a.voice_seconds, "mismatchThreshold": different,
                                                    "combinedClips": combined_clips,
+                                                   "voiceConsistency": a.consistency,
                                                    "combinedVoiceSeconds": combined_seconds})
     return {"enrolled": True, "valid": valid, "verified": verified, "status": status, "proctoringFlagged": flagged,
             "description": DESCRIPTIONS[status], "reason": reason, **_common(a),

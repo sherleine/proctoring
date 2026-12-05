@@ -38,8 +38,14 @@ class Settings(BaseSettings):
     # Browser origins allowed to call the AI service directly (the exam page calls /voice/*). Comma-separated.
     cors_origins: str = Field("http://localhost:5173", alias="CORS_ORIGINS")
 
-    # How long a registered reference voice is kept in Redis after the last verification request (sliding TTL).
-    voice_reference_ttl_seconds: int = Field(7 * 24 * 3600, alias="VOICE_REFERENCE_TTL_SECONDS", gt=0)
+    # How long an enrolled reference voice is kept in Redis, fixed at enrollment (verification does not extend it).
+    # A reference belongs to one exam; the candidate enrolls again before every exam.
+    voice_reference_ttl_seconds: int = Field(24 * 3600, alias="VOICE_REFERENCE_TTL_SECONDS", gt=0)
+    # POST /voice/enroll: single-voice speech needed for a reference, and the clipped share above which it is rejected
+    voice_enroll_min_voice_seconds: float = Field(12.0, alias="VOICE_ENROLL_MIN_VOICE_SECONDS", gt=0)
+    # Second-voice check from the consistency of the voice's 1.5 s pieces (-1 disables it)
+    voice_consistency_min: float = Field(0.23, alias="VOICE_CONSISTENCY_MIN", ge=-1, le=1)
+    voice_enroll_max_clipped_ratio: float = Field(0.01, alias="VOICE_ENROLL_MAX_CLIPPED_RATIO", ge=0, le=1)
     # How long the voices of a candidate's recent clips are kept, so a short clip can be judged with them.
     voice_recent_window_seconds: int = Field(300, alias="VOICE_RECENT_WINDOW_SECONDS", gt=0)
 
@@ -67,7 +73,7 @@ class Settings(BaseSettings):
     hf_home: Path = Field(Path("models/hf"), alias="HF_HOME")
     hf_hub_offline: bool = Field(False, alias="HF_HUB_OFFLINE")
 
-    overlap_min_seconds: float = Field(1.0, alias="OVERLAP_MIN_SECONDS", gt=0)
+    overlap_min_seconds: float = Field(2.0, alias="OVERLAP_MIN_SECONDS", gt=0)
     multiple_from_overlap: bool = Field(True, alias="MULTIPLE_FROM_OVERLAP")
     background_level_db: float = Field(10.0, alias="BACKGROUND_LEVEL_DB", gt=0)
 

@@ -117,12 +117,12 @@ def test_requirements_no_longer_install_whisper():
 
 
 def test_voice_endpoints_make_no_outbound_request(no_network):
-    from tests.test_voice_verify import FakeRuntime, call
+    from tests.test_voice_verify import FakeRuntime, call, enroll
     from app.api.voice_verify import router
 
     app = FastAPI()
     app.include_router(router)
     app.state.runtime = FakeRuntime()
     client = TestClient(app)
-    assert call(client).json()["status"] == "registered"
+    assert enroll(client).json()["status"] == "registered"
     assert call(client).json()["status"] == "match"

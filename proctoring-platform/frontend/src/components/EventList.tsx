@@ -18,6 +18,7 @@ const voiceLabel: Record<string, [string, string]> = {
   multiple_speakers: ["Voice: more than one voice", "error"],
   no_speech: ["Voice: no speech to verify", "neutral"],
   insufficient_speech: ["Voice: not enough speech to verify", "neutral"],
+  not_enrolled: ["Voice: no enrolled voice for this exam", "warn"],
 };
 
 /** Result of comparing this clip with the candidate's enrolled voice (POST /voice/verify). */

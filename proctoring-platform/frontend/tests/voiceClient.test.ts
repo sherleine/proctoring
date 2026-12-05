@@ -23,13 +23,27 @@ describe("VoiceClient", () => {
     expect((form.get("voice") as File).type).toBe("audio/wav");
   });
 
-  it("names the enrollment recording", async () => {
+  it("enrolls through POST /voice/enroll with the exam id, never through /voice/verify", async () => {
     const seen: { url?: string; init?: RequestInit }[] = [];
     const result = await new VoiceClient("http://ai", fakeFetch(200, { enrolled: true, status: "registered" }, seen))
-      .verify("a@example.com", "exam-1", wav, "enrollment.wav");
+      .enroll("a@example.com", "exam-1", wav);
     expect(result.enrolled).toBe(true);
-    expect(seen[0].url).toBe("http://ai/voice/verify");
-    expect(((seen[0].init!.body as FormData).get("voice") as File).name).toBe("enrollment.wav");
+    expect(seen[0].url).toBe("http://ai/voice/enroll");
+    const form = seen[0].init!.body as FormData;
+    expect(form.get("examid")).toBe("exam-1");
+    expect((form.get("voice") as File).name).toBe("enrollment.wav");
+  });
+
+  it("returns a rejected enrollment as data (enrolled false), not as an error", async () => {
+    const client = new VoiceClient("http://ai", fakeFetch(200, { enrolled: false, status: "multiple_speakers", reason: "record again" }));
+    const result = await client.enroll("a@example.com", "exam-1", wav);
+    expect(result.enrolled).toBe(false);
+    expect(result.status).toBe("multiple_speakers");
+  });
+
+  it("surfaces an enrollment storage failure (503) as an error", async () => {
+    const client = new VoiceClient("http://ai", fakeFetch(503, { detail: "Reference-voice storage (Redis) is unavailable: ConnectionError" }));
+    await expect(client.enroll("a@example.com", "e", wav)).rejects.toMatchObject({ status: 503 });
   });
 
   it("surfaces the service's error detail (e.g. 503 model not loaded)", async () => {

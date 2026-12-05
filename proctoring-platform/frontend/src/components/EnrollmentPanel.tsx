@@ -34,8 +34,8 @@ export function EnrollmentPanel({ enrollment, editable, onEmail, onCheck, onReco
       {(status === "not-enrolled" || status === "recording" || status === "submitting") && (
         <div className="enroll-step">
           <p className="small">
-            Your voice is enrolled once for this email. Find a quiet place where nobody else is speaking, press
-            <b> Record</b> and read this sentence aloud at a normal pace. Recording stops by itself when you stop speaking.
+            Your voice is enrolled before each exam. Find a quiet place where nobody else is speaking, press
+            <b> Record</b> and read this text aloud at a normal pace. Recording stops by itself when you stop speaking.
           </p>
           <blockquote className="sentence">{config.enrollmentSentence}</blockquote>
           <div className="controls">

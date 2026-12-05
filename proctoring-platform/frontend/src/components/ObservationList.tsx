@@ -6,7 +6,7 @@ const badge: Record<Verdict, [string, string]> = {
   invalid: ["Invalid", "warn"],
   valid: ["Valid", "ok"],
   "needs-review": ["Not verified - needs review", "neutral"],
-  "not-checked": ["Not checked", "neutral"],
+  "not-checked": ["Not verified", "neutral"],
   pending: ["Checking…", "busy"],
 };
 

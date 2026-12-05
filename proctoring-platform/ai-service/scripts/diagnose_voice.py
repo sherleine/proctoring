@@ -164,18 +164,105 @@ def full_pyannote(pipeline, samples, duration, embed) -> dict:
             "speakers": speakers, "speakerPairs": pairwise(embed.store, [s["camInput"] for s in speakers])}
 
 
+def ref_label(key: str) -> str:
+    """A stable, anonymous name for a Redis key: never the email (the key itself is not printed)."""
+    return "ref-" + hashlib.sha256(key.encode()).hexdigest()[:8]
+
+
 def load_references(settings) -> tuple[dict[str, np.ndarray], list[dict]]:
+    """Every stored reference voice: current per-exam keys and leftover per-email keys from before the fix.
+
+    Metadata only (no email, no embedding values): label, kind, enrollment time, reference id, model, voice seconds,
+    embedding norm/validity and the remaining TTL."""
     from app.clients.redis_client import get_redis_streams
+    from app.services.VoiceReferenceStoreService import KEY_PREFIX
     client = get_redis_streams().client
     refs, meta = {}, []
-    for key in client.scan_iter("voice_ref:*"):
-        key = key.decode() if isinstance(key, bytes) else key
-        record = json.loads(client.get(key))  # plain GET: no TTL refresh
-        ref_id = "ref-" + hashlib.sha256(key.encode()).hexdigest()[:8]
-        refs[ref_id] = np.asarray(record["embedding"], dtype=np.float32)
-        meta.append({"ref": ref_id, "registeredAt": record.get("registeredAt"), "modelVersion": record.get("modelVersion"),
-                     "norm": r3(np.linalg.norm(refs[ref_id]))})
+    for pattern, kind in ((f"{KEY_PREFIX}:*", "per-exam"), ("voice_ref:*", "legacy-per-email")):
+        for key in client.scan_iter(pattern):
+            key = key.decode() if isinstance(key, bytes) else key
+            raw = client.get(key)  # plain GET: no TTL change
+            if raw is None:
+                continue
+            record = json.loads(raw)
+            ref_id = ref_label(key)
+            vec = np.asarray(record["embedding"], dtype=np.float32)
+            refs[ref_id] = vec
+            norm = float(np.linalg.norm(vec))
+            meta.append({"ref": ref_id, "kind": kind,
+                         "registeredAt": record.get("enrolledAt") or record.get("registeredAt"),
+                         "referenceId": record.get("referenceId"), "modelVersion": record.get("modelVersion"),
+                         "voiceSeconds": record.get("voiceSeconds"), "norm": r3(norm),
+                         "embeddingValid": bool(np.all(np.isfinite(vec)) and abs(norm - 1.0) < 1e-3),
+                         "ttlSeconds": client.ttl(key)})
     return refs, sorted(meta, key=lambda m: m["registeredAt"] or "")
+
+
+def selected_reference(exam_id: str | None, email_id: str | None) -> str | None:
+    """The label of the reference stored for this exam and email (computed locally; the email is never printed)."""
+    if not (exam_id and email_id):
+        return None
+    from app.services.VoiceReferenceStoreService import _key
+    return ref_label(_key(exam_id, email_id))
+
+
+def describe_recording(runtime, raw: bytes) -> tuple[dict, np.ndarray | None]:
+    """Durations, speakers, clipping and embedding validity of one recording, through the production analysis."""
+    from app.utils.audio_utils import clipped_ratio, peak_dbfs, rms_dbfs
+    audio = decode_wav(raw)
+    a = VoiceVerifyService.analyse_voice(runtime, raw)
+    e = a.embedding
+    norm = None if e is None else float(np.linalg.norm(e))
+    return ({"audioSeconds": round(audio.duration_seconds, 2), "speechSeconds": round(a.speech_seconds, 2),
+             "speakerCount": a.speaker_count, "overlapSeconds": a.overlap_seconds, "voiceSeconds": a.voice_seconds,
+             "rmsDbfs": r3(rms_dbfs(audio.samples)), "peakDbfs": r3(peak_dbfs(audio.samples)),
+             "clippedRatio": r3(clipped_ratio(audio.samples)), "status": a.status or "voice", "reason": a.reason,
+             "embeddingValid": e is not None and bool(np.all(np.isfinite(e))) and abs(norm - 1.0) < 1e-3}, e)
+
+
+def compare_enrollment(args, settings, runtime, refs, ref_meta, rows) -> None:
+    """--enrollment: an enrollment recording against exam clips (and the stored references)."""
+    enrollment, enrollment_emb = describe_recording(runtime, args.enrollment.read_bytes())
+    chosen = selected_reference(args.exam, args.email)
+    report = {"generatedAt": time.strftime("%Y-%m-%dT%H:%M:%S"), "enrollment": enrollment,
+              "selectedReference": chosen if chosen in refs else None,
+              "references": ref_meta, "clips": []}
+    if chosen and chosen not in refs:
+        print(f"no reference stored for the given exam and email (label {chosen})")
+    if enrollment_emb is not None:
+        report["enrollment"]["similarityToReferences"] = {k: r3(enrollment_emb @ v) for k, v in refs.items()}
+    print(f"enrollment: {enrollment['audioSeconds']}s audio, {enrollment['speechSeconds']}s speech, "
+          f"{enrollment['speakerCount']} speaker(s), {enrollment['voiceSeconds']}s voice, "
+          f"clipped {enrollment['clippedRatio']}, embedding valid={enrollment['embeddingValid']}")
+    for m in ref_meta:
+        mark = " <- selected" if m["ref"] == report["selectedReference"] else ""
+        print(f"  {m['ref']} {m['kind']:<16} enrolled {m['registeredAt']} id {str(m['referenceId'])[:8]} "
+              f"voice {m['voiceSeconds']}s ttl {m['ttlSeconds']}s valid={m['embeddingValid']}{mark}")
+    sims = []
+    for session_id, event_id, seq, started_at, _, storage_key, _ in rows:
+        path = settings.audio_root / storage_key
+        if not path.is_file():
+            continue
+        if args.limit and len(report["clips"]) >= args.limit:
+            break
+        clip, emb = describe_recording(runtime, path.read_bytes())
+        clip |= {"eventId": event_id, "sequence": seq, "startedAtUtc": started_at}
+        if emb is not None:
+            clip["similarityToEnrollment"] = None if enrollment_emb is None else r3(emb @ enrollment_emb)
+            if report["selectedReference"]:
+                clip["similarityToSelectedReference"] = r3(emb @ refs[report["selectedReference"]])
+            if clip["similarityToEnrollment"] is not None:
+                sims.append(clip["similarityToEnrollment"])
+        report["clips"].append(clip)
+        print(f"{seq:4} {clip['audioSeconds']:5.1f}s voice {clip['voiceSeconds']:4.1f}s rms {clip['rmsDbfs']} "
+              f"{clip['status']:<20} vs enrollment {clip.get('similarityToEnrollment')} "
+              f"vs reference {clip.get('similarityToSelectedReference')}", flush=True)
+    if sims:
+        report["summary"] = {"clipsCompared": len(sims), "medianSimilarityToEnrollment": r3(np.median(sims)),
+                             "minSimilarityToEnrollment": r3(min(sims)), "maxSimilarityToEnrollment": r3(max(sims))}
+        print("summary:", report["summary"])
+    (args.out / "enrollment_diagnostic.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
+    print(f"wrote {args.out / 'enrollment_diagnostic.json'} (no emails, no embeddings)")
 
 
 def likely_reference(ref_meta, session_created: str) -> str | None:
@@ -191,6 +278,10 @@ def main() -> None:
     ap.add_argument("--session", default=None)
     ap.add_argument("--mode", choices=["full", "segmentation"], default=None,
                     help="diarization mode for the production path (default: DIARIZATION_MODE)")
+    ap.add_argument("--enrollment", type=Path, default=None,
+                    help="an enrollment WAV: compare it with the exam clips (of --session) instead of the full report")
+    ap.add_argument("--exam", default=None, help="with --email: mark the reference stored for this exam")
+    ap.add_argument("--email", default=None, help="with --exam: used only to find the key locally, never printed")
     args = ap.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
 
@@ -227,6 +318,10 @@ def main() -> None:
                          where e.storage_key is not null order by e.started_at""").fetchall()
     if args.session:
         rows = [r for r in rows if r[0] == args.session]
+    if args.enrollment:
+        compare_enrollment(args, settings, runtime, refs, ref_meta, rows)
+        return
+
     clips, clip_embeddings = [], []
     for session_id, event_id, seq, started_at, _, storage_key, session_created in rows:
         path = settings.audio_root / storage_key

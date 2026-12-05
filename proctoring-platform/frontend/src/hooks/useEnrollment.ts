@@ -1,8 +1,8 @@
-// Voice enrollment, once per candidate email, before the exam: the candidate reads one sentence aloud.
+// Voice enrollment, before every exam: the candidate reads one sentence aloud.
 // The recording uses the same speech detector as the exam (microphone only, audio only): it records from the
-// first speech until the candidate stops talking, then the 16 kHz WAV clip is sent to POST /voice/verify. For an
-// email with no enrolled voice it is registered only if exactly one voice spoke long enough; for an email that already
-// has one, it is compared with it (the enrolled voice is never replaced). The AI service keeps one voice per email.
+// first speech until the candidate stops talking, then the 16 kHz WAV clip is sent to POST /voice/enroll. It becomes
+// the reference voice for this exam and email (replacing any earlier enrollment) only if exactly one voice spoke long
+// enough and the AI service stored it; otherwise the candidate is asked to record again.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { VoiceApiError, VoiceClient } from "../api/voiceClient";
 import { AudioPipeline, type PipelineEvent } from "../audio/audioPipeline";
@@ -71,10 +71,9 @@ export function useEnrollment() {
   const submit = useCallback(async (wav: ArrayBuffer) => {
     patch({ status: "submitting", speaking: false, message: null });
     try {
-      const result = await voiceClient.verify(state.email.trim(), config.examId, new Blob([wav], { type: "audio/wav" }), "enrollment.wav");
-      if (!result.enrolled) patch({ status: "not-enrolled", message: result.reason });
-      else if (result.status === "registered") patch({ status: "enrolled", message: result.description });
-      else patch({ status: "enrolled", message: `A voice is already enrolled for this email. ${result.description}` });
+      const result = await voiceClient.enroll(state.email.trim(), config.examId, new Blob([wav], { type: "audio/wav" }));
+      if (result.enrolled && result.status === "registered") patch({ status: "enrolled", message: result.description });
+      else patch({ status: "not-enrolled", message: result.reason });
     } catch (err) {
       patch({ status: "error", message: describe(err) });
     }

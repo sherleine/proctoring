@@ -50,8 +50,24 @@ describe("eventVerdict", () => {
     expect(eventVerdict(result({ flags: ["MULTIPLE_SPEAKERS_DETECTED"] }), voice("inconclusive", false))!.verdict).toBe("invalid");
   });
 
+  it("no enrolled voice for this exam: the voice is not verified, and that alone is not a violation", () => {
+    const v = eventVerdict(result(), voice("not_enrolled", false))!;
+    expect(v.verdict).toBe("not-checked");
+    expect(v.reasons[0]).toBe("The voice was not verified: no voice is enrolled for this exam.");
+  });
+
   it("a voice mismatch alone makes the event Invalid before the other analysis arrives", () => {
     expect(eventVerdict(null, voice("mismatch", true))!.verdict).toBe("invalid");
+  });
+
+  it("not enough speech to verify the voice is never Valid, even when no other voices were found", () => {
+    const v = eventVerdict(result(), voice("insufficient_speech", false))!;
+    expect(v.verdict).toBe("not-checked");
+    expect(v.reasons[0]).toBe("The voice could not be verified (not enough speech).");
+  });
+
+  it("a failed voice check is never Valid", () => {
+    expect(eventVerdict(result(), { state: "error", reason: "unreachable" })!.verdict).toBe("not-checked");
   });
 
   it("waits while the voice check is still running", () => {
@@ -63,8 +79,8 @@ describe("eventVerdict", () => {
     expect(eventVerdict(result(), voice("match"))!.verdict).toBe("valid");
   });
 
-  it("without any voice check (older events), the other-voices check alone decides", () => {
-    expect(eventVerdict(result(), undefined)!.verdict).toBe("valid");
+  it("without any voice check, the event is never Valid; other voices still make it Invalid", () => {
+    expect(eventVerdict(result(), undefined)!.verdict).toBe("not-checked");
     expect(eventVerdict(result({ flags: ["MULTIPLE_SPEAKERS_DETECTED"] }), undefined)!.verdict).toBe("invalid");
   });
 });

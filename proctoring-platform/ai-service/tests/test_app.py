@@ -63,7 +63,7 @@ def test_routes_are_registered():
 
     paths = main.app.openapi()["paths"]
     assert {path: set(ops) for path, ops in paths.items()} == {
-        "/health/live": {"get"}, "/health/ready": {"get"}, "/voice/verify": {"post"}}
+        "/health/live": {"get"}, "/health/ready": {"get"}, "/voice/enroll": {"post"}, "/voice/verify": {"post"}}
     assert TestClient(main.app).get("/health/live").json() == {"status": "live"}  # no lifespan: no models loaded
 
 
@@ -108,4 +108,7 @@ def test_runtime_builds_every_model_and_client_once():
     assert isinstance(runtime.store, AudioStore)
     assert runtime.streams is get_redis_streams()  # one Redis client per process
     assert runtime.voice_reference_store.client is runtime.streams.client
+    assert runtime.voice_reference_store.ttl_seconds == 86400  # fixed per-exam TTL (24 h default)
+    assert runtime.enrollment.min_voice_seconds == 12.0 and runtime.enrollment.max_clipped_ratio == 0.01
+    assert runtime.consistency.min_median == 0.23
     assert runtime.pipeline.vad is runtime.vad and runtime.pipeline.diarizer is runtime.diarizer

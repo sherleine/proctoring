@@ -9,9 +9,11 @@ export const config = {
   apiBaseUrl: (env.VITE_API_BASE_URL ?? "http://localhost:5080").replace(/\/+$/, ""),
   /** AI service: voice enrollment and verification (/voice/*) are called directly from the browser. */
   aiBaseUrl: (env.VITE_AI_BASE_URL ?? "http://localhost:8090").replace(/\/+$/, ""),
-  /** The sentence the candidate reads aloud once to enroll their voice (about 8 seconds of speech). */
+  /** The text the candidate reads aloud to enroll their voice before each exam (about 20 seconds of speech: the AI
+   *  service needs at least 12 s of one voice; a longer reference tells the candidate's voice apart much better). */
   enrollmentSentence: env.VITE_ENROLLMENT_SENTENCE ??
-    "I confirm that I am taking this exam on my own, without help from anyone. My voice will be used to check that it is me speaking during the exam.",
+    "I confirm that I am taking this exam on my own, without help from anyone. My voice will be used to check that it is me speaking during the exam. " +
+    "I will stay in a quiet place, keep my microphone on, and answer every question myself, speaking clearly and at a normal pace.",
   candidateId: env.VITE_CANDIDATE_ID ?? "cand-demo",
   examId: env.VITE_EXAM_ID ?? "exam-demo",
   vad: {

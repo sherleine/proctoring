@@ -17,6 +17,7 @@ from app.services.DetectionRulesService import RulesConfig, ScoreScale
 from app.services.EventWorkerService import EventWorker, default_consumer_name
 from app.services.ProcessingPipelineService import ProcessingPipeline
 from app.services.VoiceReferenceStoreService import VoiceReferenceStore
+from app.services.VoiceVerifyService import ConsistencyConfig, EnrollmentConfig
 
 log = logging.getLogger("app")
 
@@ -44,6 +45,9 @@ class Runtime:
                                  min_voice_seconds=settings.speaker_min_segment_seconds)
         self.scale = ScoreScale(same=settings.speaker_same_threshold, different=settings.speaker_different_threshold,
                                 confident_seconds=settings.speaker_confident_voice_seconds)
+        self.enrollment = EnrollmentConfig(min_voice_seconds=settings.voice_enroll_min_voice_seconds,
+                                           max_clipped_ratio=settings.voice_enroll_max_clipped_ratio)
+        self.consistency = ConsistencyConfig(min_median=settings.voice_consistency_min)
         self.voice_reference_store = VoiceReferenceStore(self.streams.client, settings.voice_reference_ttl_seconds,
                                                          settings.voice_recent_window_seconds)
         self.pipeline = ProcessingPipeline(

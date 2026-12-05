@@ -39,7 +39,8 @@ export type VoiceCheck =
   | { state: "error"; reason: string };
 
 /** "no_speech" only appears on checks stored before it was merged into "insufficient_speech". */
-export type VoiceStatus = "registered" | "match" | "mismatch" | "inconclusive" | "multiple_speakers" | "insufficient_speech" | "no_speech";
+export type VoiceStatus = "registered" | "match" | "mismatch" | "inconclusive" | "multiple_speakers" | "insufficient_speech"
+  | "unusable_audio" | "not_enrolled" | "no_speech";
 
 const DB_NAME = "proctoring-poc";
 const STORE = "events";
