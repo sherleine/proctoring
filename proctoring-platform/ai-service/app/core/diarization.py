@@ -135,6 +135,8 @@ class DiarizationModel:
         cfg = self.config
         n_grid = _grid_size(duration)
         any_speech = _mask([span for spans in raw.values() for span in spans], n_grid)
+        raw_masks = [_mask(spans, n_grid) for spans in raw.values()]
+        raw_overlap_seconds = float((np.sum(raw_masks, axis=0) >= 2).sum() * GRID_SECONDS) if raw_masks else 0.0
         per_speaker = {label: _segments(_mask(spans, n_grid), duration, cfg) for label, spans in raw.items()}
         per_speaker = {k: v for k, v in per_speaker.items() if v and sum(e - s for s, e in v) >= cfg.min_speaker_seconds}
         order = sorted(per_speaker, key=lambda k: per_speaker[k][0][0])  # anonymous labels by first appearance
@@ -144,6 +146,11 @@ class DiarizationModel:
         masks = {key: _mask(per_speaker[key], n_grid) for key in order}
         overlap_mask = np.sum(list(masks.values()), axis=0) >= 2 if masks else np.zeros(n_grid, dtype=bool)
         overlaps = [(s, e) for s, e in _segments(overlap_mask, duration, cfg) if e - s >= cfg.min_overlap_seconds]
+        log.debug("Diarization post-processing", extra={
+            "rawSpeakerCount": len(raw), "retainedSpeakerCount": len(order),
+            "rawOverlapSeconds": round(raw_overlap_seconds, 3),
+            "retainedOverlapSeconds": round(sum(e - s for s, e in overlaps), 3),
+        })
 
         speakers = [_speaker_info(names[key], masks[key], _segments(masks[key] & ~overlap_mask, duration, cfg), samples)
                     for key in order]
