@@ -103,6 +103,15 @@ def test_full_mode_silence():
     assert result.speakers == [] and result.turns == [] and result.speech_segments == []
 
 
+def test_default_diarization_config_uses_less_aggressive_thresholds():
+    config = DiarizationConfig()
+    assert config.model == "models/diarization-3.1.yaml"
+    assert config.min_speaker_seconds == 0.35
+    assert config.min_turn_seconds == 0.15
+    assert config.merge_gap_seconds == 0.25
+    assert config.min_overlap_seconds == 0.2
+
+
 def test_diarization_mode_is_validated():
     with pytest.raises(ValueError):
         DiarizationModel(DiarizationConfig(mode="other"))
