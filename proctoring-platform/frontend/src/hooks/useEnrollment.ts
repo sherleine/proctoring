@@ -1,14 +1,10 @@
 // Voice enrollment, once per candidate email, before the exam: the candidate reads one sentence aloud.
-// The recording uses the same speech detector as the exam (microphone only, audio only): it records from the
-// first speech until the candidate stops talking, then the 16 kHz WAV clip is sent to POST /voice/verify. For an
-// email with no enrolled voice it is registered only if exactly one voice spoke long enough; for an email that already
-// has one, it is compared with it (the enrolled voice is never replaced). The AI service keeps one voice per email.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { VoiceApiError, VoiceClient } from "../api/voiceClient";
 import { AudioPipeline, type PipelineEvent } from "../audio/audioPipeline";
 import { config } from "../config";
 
-export type EnrollmentStatus = "idle" | "not-enrolled" | "recording" | "submitting" | "enrolled" | "error";
+export type EnrollmentStatus = "idle" | "checking" | "not-enrolled" | "recording" | "submitting" | "enrolled" | "error";
 
 export interface EnrollmentState {
   email: string;
@@ -20,7 +16,7 @@ export interface EnrollmentState {
 }
 
 const EMAIL_KEY = "proctoring.email";
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const EMAIL_PATTERN = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/;
 const MAX_RECORDING_MS = 30_000;
 const SILENCE_ENDS_RECORDING_MS = 2_000;
 
@@ -43,7 +39,7 @@ function describe(err: unknown): string {
 export function useEnrollment() {
   const [state, setState] = useState<EnrollmentState>(() => ({ email: savedEmail(), status: "idle", message: null, speaking: false, levelDbfs: -100 }));
   const patch = useCallback((p: Partial<EnrollmentState>) => setState((s) => ({ ...s, ...p })), []);
-  const rec = useRef({ pipeline: null as AudioPipeline | null, media: null as MediaStream | null, timer: 0, done: false });
+  const rec = useRef({ pipeline: null as AudioPipeline | null, media: null as MediaStream | null, timer: 0, done: false, checkRequest: 0 });
 
   const stopCapture = useCallback(async () => {
     const r = rec.current;
@@ -55,18 +51,36 @@ export function useEnrollment() {
     r.media = null;
   }, []);
 
-  const check = useCallback((email: string) => {
+  const check = useCallback(async (email: string) => {
     const trimmed = email.trim();
-    if (!isValidEmail(trimmed)) return patch({ status: "idle", message: "Enter a valid email address." });
+    const request = ++rec.current.checkRequest;
+    if (!isValidEmail(trimmed)) {
+      patch({ status: "idle", message: "Enter a valid email address." });
+      return;
+    }
     try {
       localStorage.setItem(EMAIL_KEY, trimmed);
     } catch {
       /* ignore */
     }
-    patch({ email: trimmed, status: "not-enrolled", message: null });
+    patch({ email: trimmed, status: "checking", message: null });
+    try {
+      const result = await voiceClient.enrollmentStatus(trimmed);
+      if (request !== rec.current.checkRequest) return;
+      patch({
+        status: result.enrolled ? "enrolled" : "not-enrolled",
+        message: result.enrolled ? "A voice is already enrolled for this email." : null,
+      });
+    } catch (err) {
+      if (request !== rec.current.checkRequest) return;
+      patch({ status: "error", message: describe(err) });
+    }
   }, [patch]);
 
-  const setEmail = useCallback((email: string) => patch({ email, status: "idle", message: null }), [patch]);
+  const setEmail = useCallback((email: string) => {
+    rec.current.checkRequest += 1; // ignore a pending lookup for the previous email
+    patch({ email, status: "idle", message: null });
+  }, [patch]);
 
   const submit = useCallback(async (wav: ArrayBuffer) => {
     patch({ status: "submitting", speaking: false, message: null });
@@ -92,7 +106,7 @@ export function useEnrollment() {
     const onMessage = (msg: PipelineEvent) => {
       if (msg.type === "level") patch({ speaking: msg.speaking, levelDbfs: msg.rmsDbfs });
       else if (msg.type === "event" && !r.done) {
-        r.done = true; // the first clip is the enrollment sentence
+        r.done = true;
         void stopCapture().then(() => submit(msg.wav));
       } else if (msg.type === "error") {
         r.done = true;
@@ -128,7 +142,7 @@ export function useEnrollment() {
   const stopRecording = useCallback(async () => {
     const r = rec.current;
     if (!r.pipeline || r.done) return;
-    await r.pipeline.flush(); // closes a sentence in progress -> delivered as an "event" to onMessage
+    await r.pipeline.flush();
     if (!r.done) {
       r.done = true;
       await stopCapture();
@@ -137,8 +151,11 @@ export function useEnrollment() {
   }, [patch, stopCapture]);
 
   useEffect(() => {
-    if (isValidEmail(state.email)) check(state.email); // a returning candidate: straight to the recording step
-    return () => void stopCapture();
+    if (isValidEmail(state.email)) void check(state.email);
+    return () => {
+      rec.current.checkRequest += 1;
+      void stopCapture();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

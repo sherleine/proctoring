@@ -89,6 +89,25 @@ def call(client, exam_id="EXAM_001", email_id="candidate@example.com"):
                        files={"voice": ("clip.wav", CLIP, "audio/wav")})
 
 
+# ------------------------------------------------------------------ enrollment status lookup
+
+
+def test_enrollment_status_reports_missing_then_registered_voice(app):
+    client, _ = app
+    response = client.get("/voice/enrollment", params={"emailid": "candidate@example.com"})
+    assert response.status_code == 200 and response.json() == {"enrolled": False}
+
+    assert call(client).json()["status"] == "registered"
+    response = client.get("/voice/enrollment", params={"emailid": " CANDIDATE@example.com "})
+    assert response.status_code == 200 and response.json() == {"enrolled": True}
+
+
+def test_enrollment_status_requires_an_email(app):
+    client, _ = app
+    assert client.get("/voice/enrollment").status_code == 422
+    assert client.get("/voice/enrollment", params={"emailid": "   "}).status_code == 422
+
+
 # ------------------------------------------------------------------ enrollment (first request for an email)
 
 def test_first_recording_registers_the_reference(app):
@@ -159,10 +178,9 @@ def test_examid_is_optional(app):
     assert body["status"] == "registered"
 
 
-def test_enroll_and_enrollment_endpoints_are_gone(app):
+def test_legacy_enroll_endpoint_is_gone(app):
     client, _ = app
     assert client.post("/voice/enroll", data={"emailid": "a@x.com"}).status_code == 404
-    assert client.get("/voice/enrollment", params={"emailid": "a@x.com"}).status_code == 404
 
 
 # ------------------------------------------------------------------ verification

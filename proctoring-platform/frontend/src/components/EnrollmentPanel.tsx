@@ -11,10 +11,10 @@ interface Props {
   onStop(): void;
 }
 
-/** Step 1 of the exam: who is taking it (email), and their voice, recorded once by reading one sentence. */
+/** Step 1 of the exam: identify the candidate and check for their existing enrolled voice. */
 export function EnrollmentPanel({ enrollment, editable, onEmail, onCheck, onRecord, onStop }: Props) {
   const { email, status, message, speaking } = enrollment;
-  const busy = status === "recording" || status === "submitting";
+  const busy = status === "checking" || status === "recording" || status === "submitting";
   const tone = status === "enrolled" ? "ok" : status === "error" ? "error" : message ? "warn" : "neutral";
   return (
     <section className="enrollment">
@@ -26,10 +26,14 @@ export function EnrollmentPanel({ enrollment, editable, onEmail, onCheck, onReco
             disabled={!editable || busy} onChange={(e) => onEmail(e.target.value)} />
         </label>
         {status !== "enrolled" && (
-          <button type="submit" disabled={!editable || busy || !isValidEmail(email)}>Continue</button>
+          <button type="submit" disabled={!editable || busy || !isValidEmail(email)}>
+            {status === "checking" ? "Checking…" : "Continue"}
+          </button>
         )}
         {status === "enrolled" && <span className="badge ok">Voice enrolled</span>}
       </form>
+
+      {status === "checking" && <p className="small">Checking whether a voice is already enrolled for this email…</p>}
 
       {(status === "not-enrolled" || status === "recording" || status === "submitting") && (
         <div className="enroll-step">
