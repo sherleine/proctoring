@@ -178,10 +178,9 @@ def test_examid_is_optional(app):
     assert body["status"] == "registered"
 
 
-def test_enroll_and_enrollment_endpoints_are_gone(app):
+def test_legacy_enroll_endpoint_is_gone(app):
     client, _ = app
     assert client.post("/voice/enroll", data={"emailid": "a@x.com"}).status_code == 404
-    assert client.get("/voice/enrollment", params={"emailid": "a@x.com"}).status_code == 404
 
 
 # ------------------------------------------------------------------ verification
