@@ -36,16 +36,16 @@ def test_speech_is_the_union_of_all_local_speakers():
 
 
 def test_short_gaps_are_closed_and_short_pieces_dropped():
-    # gap 0.3 s < merge_gap 0.5 s -> closed; a 0.2 s blip < min_turn 0.3 s -> dropped; 0.6 s piece -> kept
-    result = interpret({0: [(1.0, 2.0), (2.3, 3.0), (6.0, 6.2)], 1: [(8.0, 8.6)]})
+    # gap 0.2 s < merge_gap 0.25 s -> closed; a 0.1 s blip < min_turn 0.15 s -> dropped
+    result = interpret({0: [(1.0, 2.0), (2.2, 3.0), (6.0, 6.1)], 1: [(8.0, 8.6)]})
     assert spans(result) == [(1.0, 3.0), (8.0, 8.6)]
 
 
-def test_a_short_utterance_counts_as_speech_even_though_it_is_too_short_to_be_a_speaker():
-    # 0.6 s is below min_speaker_seconds (1.0 s): no diarized speaker, but it IS speech for VAD purposes
-    result = interpret({2: [(5.0, 5.6)]})
+def test_a_very_short_utterance_is_not_a_speaker_but_remains_in_speech_timeline():
+    # 0.2 s is below min_speaker_seconds (0.35 s), but above min_turn_seconds (0.15 s)
+    result = interpret({2: [(5.0, 5.2)]})
     assert result.speakers == []
-    assert spans(result) == [(5.0, 5.6)]
+    assert spans(result) == [(5.0, 5.2)]
 
 
 def test_existing_speaker_outputs_are_unchanged_by_the_new_signal():
@@ -73,16 +73,15 @@ def test_full_mode_one_speaker_in_several_turns_stays_one_speaker():
 
 
 def test_full_mode_short_pause_inside_a_turn_is_closed():
-    result = from_turns({"SPEAKER_00": [(1.0, 2.0), (2.3, 3.0)]})
+    result = from_turns({"SPEAKER_00": [(1.0, 2.0), (2.2, 3.0)]})
     assert [(round(s, 1), round(e, 1)) for s, e, _ in result.turns] == [(1.0, 3.0)]
 
 
-def test_full_mode_a_second_label_heard_only_briefly_is_not_a_speaker():
-    # 0.4 s second label during the main speech (an overlap blip): below min_speaker_seconds -> dropped, and the
-    # main speaker's speech is kept whole (no overlap is left to exclude)
+def test_full_mode_brief_second_speaker_and_overlap_are_retained():
+    # A 0.4 s second speaker clears the 0.35 s speaker and 0.2 s overlap thresholds.
     result = from_turns({"SPEAKER_00": [(0.5, 6.0)], "SPEAKER_01": [(3.0, 3.4)]})
-    assert [s.label for s in result.speakers] == ["S1"] and result.overlaps == []
-    assert result.speakers[0].exclusive_seconds == pytest.approx(5.5, abs=0.03)
+    assert [s.label for s in result.speakers] == ["S1", "S2"]
+    assert [(round(s, 1), round(e, 1)) for s, e in result.overlaps] == [(3.0, 3.4)]
 
 
 def test_full_mode_two_speakers_with_overlap():
@@ -93,15 +92,24 @@ def test_full_mode_two_speakers_with_overlap():
     assert s1.exclusive_seconds == pytest.approx(3.5, abs=0.03) and s2.exclusive_seconds == pytest.approx(2.0, abs=0.03)
 
 
-def test_full_mode_overlap_shorter_than_the_minimum_is_not_reported_but_still_excluded():
-    result = from_turns({"SPEAKER_00": [(0.5, 4.3)], "SPEAKER_01": [(4.0, 7.0)]})  # 0.3 s overlap < 0.5 s
-    assert result.overlaps == []
-    assert result.speakers[0].exclusive_seconds == pytest.approx(3.5, abs=0.03)  # the shared 0.3 s is not "clean"
+def test_full_mode_overlap_at_new_minimum_is_reported():
+    result = from_turns({"SPEAKER_00": [(0.5, 4.3)], "SPEAKER_01": [(4.0, 7.0)]})  # 0.3 s overlap >= 0.2 s
+    assert [(round(s, 1), round(e, 1)) for s, e in result.overlaps] == [(4.0, 4.3)]
+    assert result.speakers[0].exclusive_seconds == pytest.approx(3.5, abs=0.03)  # shared speech is not "clean"
 
 
 def test_full_mode_silence():
     result = from_turns({})
     assert result.speakers == [] and result.turns == [] and result.speech_segments == []
+
+
+def test_default_diarization_config_uses_less_aggressive_thresholds():
+    config = DiarizationConfig()
+    assert config.model == "models/diarization-3.1.yaml"
+    assert config.min_speaker_seconds == 0.35
+    assert config.min_turn_seconds == 0.15
+    assert config.merge_gap_seconds == 0.25
+    assert config.min_overlap_seconds == 0.2
 
 
 def test_diarization_mode_is_validated():

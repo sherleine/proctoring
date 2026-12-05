@@ -54,20 +54,21 @@ class Settings(BaseSettings):
     speaker_threads: int = Field(2, alias="SPEAKER_THREADS", ge=1, le=8)
 
     diarization_enabled: bool = Field(True, alias="DIARIZATION_ENABLED")
-    diarization_model: str = Field("pyannote/speaker-diarization-community-1", alias="DIARIZATION_MODEL")
-    diarization_revision: str = Field("3533c8cf8e369892e6b79ff1bf80f7b0286a54ee", alias="DIARIZATION_REVISION")
+    diarization_model: str = Field("models/diarization-3.1.yaml", alias="DIARIZATION_MODEL")
+    diarization_revision: str = Field("", alias="DIARIZATION_REVISION")
     # "full": complete pyannote pipeline (voices joined by embeddings + clustering). "segmentation": legacy
     # segmentation-only + time-overlap stitching, kept temporarily for comparison.
     diarization_mode: Literal["full", "segmentation"] = Field("full", alias="DIARIZATION_MODE")
     diarization_min_speech_seconds: float = Field(1.0, alias="DIARIZATION_MIN_SPEECH_SECONDS", ge=0)
-    diarization_min_speaker_seconds: float = Field(1.0, alias="DIARIZATION_MIN_SPEAKER_SECONDS", gt=0)
-    diarization_merge_gap_seconds: float = Field(0.5, alias="DIARIZATION_MERGE_GAP_SECONDS", ge=0)
-    diarization_min_overlap_seconds: float = Field(0.5, alias="DIARIZATION_MIN_OVERLAP_SECONDS", gt=0)
+    diarization_min_speaker_seconds: float = Field(0.35, alias="DIARIZATION_MIN_SPEAKER_SECONDS", gt=0)
+    diarization_merge_gap_seconds: float = Field(0.25, alias="DIARIZATION_MERGE_GAP_SECONDS", ge=0)
+    diarization_min_overlap_seconds: float = Field(0.2, alias="DIARIZATION_MIN_OVERLAP_SECONDS", gt=0)
+    diarization_min_turn_seconds: float = Field(0.15, alias="DIARIZATION_MIN_TURN_SECONDS", gt=0)
     diarization_threads: int = Field(4, alias="DIARIZATION_THREADS", ge=1, le=16)
     hf_home: Path = Field(Path("models/hf"), alias="HF_HOME")
     hf_hub_offline: bool = Field(False, alias="HF_HUB_OFFLINE")
 
-    overlap_min_seconds: float = Field(1.0, alias="OVERLAP_MIN_SECONDS", gt=0)
+    overlap_min_seconds: float = Field(0.25, alias="OVERLAP_MIN_SECONDS", gt=0)
     multiple_from_overlap: bool = Field(True, alias="MULTIPLE_FROM_OVERLAP")
     background_level_db: float = Field(10.0, alias="BACKGROUND_LEVEL_DB", gt=0)
 
