@@ -1,4 +1,5 @@
-from fastapi import APIRouter, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Form, HTTPException, Query, Request, UploadFile
+import redis
 
 from app.core.errors import (AudioToolMissingError, InvalidAudioError, PermanentEventError, ServiceUnavailableError,
                              TransientEventError)
@@ -6,6 +7,24 @@ from app.schemas.VoiceVerifySchema import VoiceVerifyResponse
 from app.services import VoiceVerifyService
 
 router = APIRouter(prefix="/voice", tags=["voice"])
+
+
+@router.get("/enrollment")
+async def enrollment_status(
+    request: Request,
+    emailid: str = Query(..., min_length=3),
+    examid: str = Query(..., min_length=1),
+) -> dict:
+    """Return whether this exam/email pair has a reference voice without uploading audio."""
+    if not emailid.strip():
+        raise HTTPException(422, "emailid must not be blank")
+    if not examid.strip():
+        raise HTTPException(422, "examid must not be blank")
+    try:
+        reference = request.app.state.runtime.voice_reference_store.get(examid.strip(), emailid.strip())
+    except redis.RedisError as exc:
+        raise HTTPException(503, "Reference-voice storage (Redis) is unavailable") from exc
+    return {"enrolled": reference is not None}
 
 
 async def _run(operation, request: Request, emailid: str, examid: str, voice: UploadFile | None) -> dict:
