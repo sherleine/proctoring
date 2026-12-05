@@ -300,9 +300,41 @@ def test_enrollment_input_errors(app):
                        files={"voice": ("clip.wav", b"", "audio/wav")}).status_code == 400
 
 
-def test_enrollment_status_endpoint_does_not_exist(app):
+def test_enrollment_status_reports_missing_then_registered_voice(app):
+    client, runtime = app
+    params = {"emailid": "candidate@example.com", "examid": "EXAM_001"}
+    response = client.get("/voice/enrollment", params=params)
+    assert response.status_code == 200 and response.json() == {"enrolled": False}
+
+    assert enroll(client).json()["status"] == "registered"
+    response = client.get("/voice/enrollment", params=params)
+    assert response.status_code == 200 and response.json() == {"enrolled": True}
+
+    other_exam = client.get("/voice/enrollment", params={**params, "examid": "EXAM_002"})
+    assert other_exam.status_code == 200 and other_exam.json() == {"enrolled": False}
+
+
+def test_enrollment_status_requires_email_and_exam_id(app):
     client, _ = app
-    assert client.get("/voice/enrollment", params={"emailid": "a@x.com"}).status_code == 404
+    assert client.get("/voice/enrollment").status_code == 422
+    assert client.get("/voice/enrollment", params={"emailid": "a@x.com"}).status_code == 422
+    assert client.get("/voice/enrollment", params={"emailid": "   ", "examid": "EXAM_001"}).status_code == 422
+
+
+def test_enrollment_status_returns_503_when_redis_is_unavailable():
+    import redis
+
+    class BrokenRedis(FakeRedis):
+        def get(self, key):
+            raise redis.ConnectionError("down")
+
+    fastapi_app = FastAPI()
+    fastapi_app.include_router(router)
+    fastapi_app.state.runtime = FakeRuntime(BrokenRedis())
+    response = TestClient(fastapi_app).get(
+        "/voice/enrollment", params={"emailid": "a@example.com", "examid": "EXAM_001"}
+    )
+    assert response.status_code == 503
 
 
 # ------------------------------------------------------------------ verification
