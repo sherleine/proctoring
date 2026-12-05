@@ -3,6 +3,10 @@
 // Audio only: the clips sent here are the same 16 kHz mono WAV files the exam already records.
 import type { VoiceStatus } from "../storage/eventStore";
 
+export interface EnrollmentStatusResult {
+  enrolled: boolean;
+}
+
 export interface VerifyResult {
   /** Whether a reference voice is enrolled for this exam and email after this request. */
   enrolled: boolean;
@@ -25,6 +29,26 @@ export class VoiceApiError extends Error {
 
 export class VoiceClient {
   constructor(private readonly baseUrl: string, private readonly fetchImpl: typeof fetch = (...a) => fetch(...a)) {}
+
+  /** Checks whether this email already has a reference voice for this exam. */
+  async enrollmentStatus(email: string, examId: string): Promise<EnrollmentStatusResult> {
+    let response: Response;
+    try {
+      const query = new URLSearchParams({ emailid: email.trim(), examid: examId.trim() });
+      response = await this.fetchImpl(this.baseUrl + "/voice/enrollment?" + query.toString(), { method: "GET" });
+    } catch {
+      throw new VoiceApiError(0, "The voice verification service is not reachable.");
+    }
+    const json = await response.json().catch(() => null);
+    if (!response.ok) {
+      const detail = typeof json?.detail === "string" ? json.detail : "HTTP " + response.status;
+      throw new VoiceApiError(response.status, detail);
+    }
+    if (typeof json?.enrolled !== "boolean") {
+      throw new VoiceApiError(response.status, "The voice service returned an invalid enrollment status.");
+    }
+    return json as EnrollmentStatusResult;
+  }
 
   /** Stores this recording as the exam's reference voice. Success only when status is "registered". */
   enroll(email: string, examId: string, wav: Blob, name = "enrollment.wav"): Promise<VerifyResult> {
