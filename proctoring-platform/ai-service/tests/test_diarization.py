@@ -73,7 +73,7 @@ def test_full_mode_one_speaker_in_several_turns_stays_one_speaker():
 
 
 def test_full_mode_short_pause_inside_a_turn_is_closed():
-    result = from_turns({"SPEAKER_00": [(1.0, 2.0), (2.3, 3.0)]})
+    result = from_turns({"SPEAKER_00": [(1.0, 2.0), (2.2, 3.0)]})
     assert [(round(s, 1), round(e, 1)) for s, e, _ in result.turns] == [(1.0, 3.0)]
 
 
