@@ -15,3 +15,6 @@ data/audio/
 diagnostics/
 *.npz
 voice_diagnostic.json
+
+# ONNX Runtime profiler output (written only when session profiling is switched on while debugging)
+onnxruntime_profile_*.json

@@ -232,6 +232,11 @@ def _enrollment_problem(cfg: EnrollmentConfig, clipped: float, a: VoiceAnalysis,
     return None
 
 
+def enrollment_status(runtime, exam_id: str, email_id: str) -> dict:
+    """Whether this exam and email have a reference voice, without uploading audio."""
+    return {"enrolled": _store_call(runtime.voice_reference_store.get, exam_id, email_id) is not None}
+
+
 def enroll(runtime, exam_id: str, email_id: str, raw: bytes, filename: str) -> dict:
     """Validates the recording and stores it as the exam's reference voice, replacing any previous one.
 

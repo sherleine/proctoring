@@ -3,6 +3,10 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 
+class EnrollmentStatusResponse(BaseModel):
+    enrolled: bool = Field(description="Whether a reference voice is enrolled for this exam and email")
+
+
 class VoiceVerifyResponse(BaseModel):
     enrolled: bool = Field(description="Whether a reference voice is enrolled for this exam and email after this "
                                        "request (enrollment: true only once it was stored)")

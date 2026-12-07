@@ -1,7 +1,5 @@
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
-
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -60,11 +58,8 @@ class Settings(BaseSettings):
     speaker_threads: int = Field(2, alias="SPEAKER_THREADS", ge=1, le=8)
 
     diarization_enabled: bool = Field(True, alias="DIARIZATION_ENABLED")
-    diarization_model: str = Field("models/diarization-3.1.yaml", alias="DIARIZATION_MODEL")
+    diarization_model: str = Field("data/diarization-3.1.yaml", alias="DIARIZATION_MODEL")
     diarization_revision: str = Field("", alias="DIARIZATION_REVISION")
-    # "full": complete pyannote pipeline (voices joined by embeddings + clustering). "segmentation": legacy
-    # segmentation-only + time-overlap stitching, kept temporarily for comparison.
-    diarization_mode: Literal["full", "segmentation"] = Field("full", alias="DIARIZATION_MODE")
     diarization_min_speech_seconds: float = Field(1.0, alias="DIARIZATION_MIN_SPEECH_SECONDS", ge=0)
     diarization_min_speaker_seconds: float = Field(0.35, alias="DIARIZATION_MIN_SPEAKER_SECONDS", gt=0)
     diarization_merge_gap_seconds: float = Field(0.25, alias="DIARIZATION_MERGE_GAP_SECONDS", ge=0)

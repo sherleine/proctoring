@@ -32,7 +32,6 @@ class Runtime:
             if settings.speaker_enabled else None
         self.diarizer = DiarizationModel(
             DiarizationConfig(model=settings.diarization_model, revision=settings.diarization_revision,
-                              mode=settings.diarization_mode,
                               cache_dir=settings.hf_home_dir, offline=settings.hf_hub_offline,
                               threads=settings.diarization_threads,
                               min_speaker_seconds=settings.diarization_min_speaker_seconds,

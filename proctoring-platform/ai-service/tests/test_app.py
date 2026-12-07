@@ -75,17 +75,17 @@ def test_settings_defaults_and_paths_do_not_depend_on_the_working_directory(monk
     settings = Settings(_env_file=None)
     assert settings.audio_root.is_absolute() and settings.speaker_model_file.is_absolute()
     assert settings.hf_home_dir == (SERVICE_ROOT / "models/hf").resolve()
-    assert settings.diarization_mode == "full" and settings.swagger_docs_enabled is False
+    assert settings.diarization_model == "data/diarization-3.1.yaml" and settings.swagger_docs_enabled is False
 
 
 def test_settings_keep_their_environment_variable_names(monkeypatch):
     from app.config import Settings
 
     monkeypatch.setenv("DEBUG_ANALYZE_ENDPOINT_ENABLED", "true")
-    monkeypatch.setenv("DIARIZATION_MODE", "segmentation")
+    monkeypatch.setenv("DIARIZATION_MIN_TURN_SECONDS", "0.3")
     monkeypatch.setenv("SPEAKER_SAME_THRESHOLD", "0.5")
     settings = Settings(_env_file=None)
-    assert settings.swagger_docs_enabled is True and settings.diarization_mode == "segmentation"
+    assert settings.swagger_docs_enabled is True and settings.diarization_min_turn_seconds == 0.3
     assert settings.speaker_same_threshold == 0.5
 
 

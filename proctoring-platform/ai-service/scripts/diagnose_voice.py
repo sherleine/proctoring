@@ -6,7 +6,6 @@ import json
 import sqlite3
 import sys
 import time
-from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -104,30 +103,6 @@ def within_speaker(speaker: SpeakerEmbeddingModel, samples, spans, piece_seconds
                              "secondsA": round(len(a) * piece_seconds, 1), "secondsB": round(len(b) * piece_seconds, 1)}}
 
 
-def raw_segmentation(seg, activation: float, min_speaker_seconds: float) -> dict:
-    data, windows = seg.data, seg.sliding_window
-    n_chunks, n_frames, n_local = data.shape
-    out = []
-    for c in range(n_chunks):
-        w = windows[c]
-        step = w.duration / n_frames
-        locals_ = []
-        for k in range(n_local):
-            active = data[c, :, k] > activation
-            if not active.any():
-                continue
-            idx = np.flatnonzero(np.diff(np.concatenate([[0], active.astype(np.int8), [0]])))
-            spans = [(round(w.start + s * step, 2), round(w.start + e * step, 2)) for s, e in zip(idx[0::2], idx[1::2])]
-            sec = float(active.sum() * step)
-            locals_.append({"local": k, "activeSeconds": round(sec, 3), "keptByWindowFilter": sec >= min_speaker_seconds,
-                            "spans": spans})
-        both = (data[c] > activation).sum(axis=1) >= 2
-        out.append({"window": c, "start": round(w.start, 2), "duration": round(w.duration, 2),
-                    "activeLocalLabels": len(locals_), "keptLocalLabels": sum(l["keptByWindowFilter"] for l in locals_),
-                    "simultaneousSeconds": round(float(both.sum() * step), 3), "locals": locals_})
-    return {"shape": list(data.shape), "windows": out}
-
-
 def custom_stage(d, samples, embed) -> dict:
     speakers = []
     for sp in d.speakers:
@@ -141,12 +116,9 @@ def custom_stage(d, samples, embed) -> dict:
             "speakers": speakers, "speakerPairs": pairwise(embed.store, [s["camInput"] for s in speakers])}
 
 
-def full_pyannote(pipeline, samples, duration, embed) -> dict:
-    import torch
+def full_pyannote(diarizer, samples, duration, embed) -> dict:
     t0 = time.perf_counter()
-    with torch.inference_mode():
-        out = pipeline({"waveform": torch.from_numpy(np.ascontiguousarray(samples, dtype=np.float32)).unsqueeze(0),
-                        "sample_rate": SAMPLE_RATE, "uri": "clip"})
+    out = diarizer.run(samples)
     regular, exclusive = out.speaker_diarization, out.exclusive_speaker_diarization
     overlap = [(round(s.start, 3), round(s.end, 3)) for s in regular.get_overlap()]
     speakers = []
@@ -169,7 +141,7 @@ def ref_label(key: str) -> str:
     return "ref-" + hashlib.sha256(key.encode()).hexdigest()[:8]
 
 
-def load_references(settings) -> tuple[dict[str, np.ndarray], list[dict]]:
+def load_references() -> tuple[dict[str, np.ndarray], list[dict]]:
     """Every stored reference voice: current per-exam keys and leftover per-email keys from before the fix.
 
     Metadata only (no email, no embedding values): label, kind, enrollment time, reference id, model, voice seconds,
@@ -202,8 +174,8 @@ def selected_reference(exam_id: str | None, email_id: str | None) -> str | None:
     """The label of the reference stored for this exam and email (computed locally; the email is never printed)."""
     if not (exam_id and email_id):
         return None
-    from app.services.VoiceReferenceStoreService import _key
-    return ref_label(_key(exam_id, email_id))
+    from app.services.VoiceReferenceStoreService import reference_key
+    return ref_label(reference_key(exam_id, email_id))
 
 
 def describe_recording(runtime, raw: bytes) -> tuple[dict, np.ndarray | None]:
@@ -239,7 +211,7 @@ def compare_enrollment(args, settings, runtime, refs, ref_meta, rows) -> None:
         print(f"  {m['ref']} {m['kind']:<16} enrolled {m['registeredAt']} id {str(m['referenceId'])[:8]} "
               f"voice {m['voiceSeconds']}s ttl {m['ttlSeconds']}s valid={m['embeddingValid']}{mark}")
     sims = []
-    for session_id, event_id, seq, started_at, _, storage_key, _ in rows:
+    for _session_id, event_id, seq, started_at, _, storage_key, _ in rows:
         path = settings.audio_root / storage_key
         if not path.is_file():
             continue
@@ -276,8 +248,6 @@ def main() -> None:
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--session", default=None)
-    ap.add_argument("--mode", choices=["full", "segmentation"], default=None,
-                    help="diarization mode for the production path (default: DIARIZATION_MODE)")
     ap.add_argument("--enrollment", type=Path, default=None,
                     help="an enrollment WAV: compare it with the exam clips (of --session) instead of the full report")
     ap.add_argument("--exam", default=None, help="with --email: mark the reference stored for this exam")
@@ -289,16 +259,13 @@ def main() -> None:
     vad = VadModel(settings.vad_threshold)
     speaker = SpeakerEmbeddingModel(settings.speaker_model_file, settings.speaker_threads)
     dcfg = DiarizationConfig(model=settings.diarization_model, revision=settings.diarization_revision,
-                             mode=args.mode or settings.diarization_mode,
                              cache_dir=settings.hf_home_dir, offline=True, threads=settings.diarization_threads,
                              min_speaker_seconds=settings.diarization_min_speaker_seconds,
                              merge_gap_seconds=settings.diarization_merge_gap_seconds,
-                             min_overlap_seconds=settings.diarization_min_overlap_seconds)
+                             min_overlap_seconds=settings.diarization_min_overlap_seconds,
+                             min_turn_seconds=settings.diarization_min_turn_seconds)
     diarizer = DiarizationModel(dcfg, token=settings.hf_token.get_secret_value() if settings.hf_token else None)
     vad.load(); speaker.load(); diarizer.load()
-    # The same loaded pipeline, interpreted without the per-window / per-group duration filters: shows what they drop.
-    unfiltered = DiarizationModel(replace(dcfg, mode="segmentation", min_speaker_seconds=0.01, min_turn_seconds=0.0))
-    legacy = DiarizationModel(replace(dcfg, mode="segmentation"))  # _interpret only: needs no loaded model
     rules = RulesConfig(overlap_min_seconds=settings.overlap_min_seconds, background_level_db=settings.background_level_db,
                         min_voice_seconds=settings.speaker_min_segment_seconds)
     scale = ScoreScale(same=settings.speaker_same_threshold, different=settings.speaker_different_threshold)
@@ -308,7 +275,7 @@ def main() -> None:
     from app.services.ProcessingPipelineService import ProcessingPipeline
     tier1 = ProcessingPipeline(None, vad, speaker, diarizer, settings.diarization_min_speech_seconds, rules, scale)
 
-    refs, ref_meta = load_references(settings)
+    refs, ref_meta = load_references()
     embed = Embedder(speaker, refs)
 
     db = sqlite3.connect(f"file:{DB.as_posix()}?mode=ro", uri=True)
@@ -356,36 +323,22 @@ def main() -> None:
         clip["currentTier1"] = sorted({o["observationType"] for o in result.observations if o["category"] == "review"})
 
         if v.verified and v.speech_seconds >= settings.diarization_min_speech_seconds:
-            import torch
-            with torch.inference_mode():
-                seg = diarizer._pipeline.get_segmentations(
-                    {"waveform": torch.from_numpy(np.ascontiguousarray(samples, dtype=np.float32)).unsqueeze(0),
-                     "sample_rate": SAMPLE_RATE, "uri": "clip"})
-            d = legacy._interpret(seg.data, seg.sliding_window, duration, samples)
-            u = unfiltered._interpret(seg.data, seg.sliding_window, duration, samples)
-            clip["rawSegmentation"] = raw_segmentation(seg, dcfg.activation, dcfg.min_speaker_seconds)
-            clip["customStitching"] = custom_stage(d, samples, embed)
             prod = diarizer.diarize(samples)
-            clip["productionDiarization"] = custom_stage(prod, samples, embed) | {"mode": dcfg.mode}
+            clip["productionDiarization"] = custom_stage(prod, samples, embed)
             clip["withinSpeaker"] = {sp.label: within_speaker(speaker, samples, sp.exclusive) for sp in prod.speakers}
-            clip["customStitchingUnfiltered"] = {
-                "speakerCount": u.speaker_count,
-                "speakers": [{"label": s.label, "assignedSeconds": round(s.speech_seconds, 3)} for s in u.speakers]}
-            all_turns = [[(s, e)] for s, e, _ in d.turns]
             clip["speechFunnel"] = {
                 "1_vadSpeech": v.speech_seconds,
-                "2_pyannoteAnyLocalSpeaker": d.speech_seconds,
-                "3_stitchedGroupsUnfiltered": union_seconds([[(s, e)] for s, e, _ in u.turns], duration),
-                "4_keptSpeakersTurns": union_seconds(all_turns, duration),
-                "5_exclusiveAllSpeakers": round(sum(s.exclusive_seconds for s in d.speakers), 3),
-                "6_toCamPP_verifyPath": a.voice_seconds,
+                "2_pyannoteAnySpeaker": prod.speech_seconds,
+                "3_keptSpeakersTurns": union_seconds([[(s, e)] for s, e, _ in prod.turns], duration),
+                "4_exclusiveAllSpeakers": round(sum(s.exclusive_seconds for s in prod.speakers), 3),
+                "5_toCamPP_verifyPath": a.voice_seconds,
             }
-            clip["fullPyannote"] = full_pyannote(diarizer._pipeline, samples, duration, embed)
+            clip["fullPyannote"] = full_pyannote(diarizer, samples, duration, embed)
         clip["processingSeconds"] = round(time.perf_counter() - t0, 2)
         clips.append(clip)
         print(f"{len(clips):3d} {event_id[:8]} {duration:5.1f}s vad={v.speech_seconds:4.1f} "
               f"current={clip['currentVerify']['status']:<20} "
-              f"custom={clip.get('customStitching', {}).get('speakerCount', '-')} "
+              f"production={clip.get('productionDiarization', {}).get('speakerCount', '-')} "
               f"full={clip.get('fullPyannote', {}).get('speakerCount', '-')}", flush=True)
 
     # clip-to-clip: the whole-VAD-speech voice of each clip against every other clip (same candidate across clips)
@@ -398,9 +351,8 @@ def main() -> None:
     report = {"generatedAt": time.strftime("%Y-%m-%dT%H:%M:%S"),
               "settings": {"vadThreshold": settings.vad_threshold, "sameThreshold": scale.same,
                            "differentThreshold": scale.different, "minVoiceSeconds": rules.min_voice_seconds,
-                           "diarization": {k: getattr(dcfg, k) for k in ("mode", "activation", "min_speaker_seconds",
-                                           "min_turn_seconds", "merge_gap_seconds", "min_overlap_seconds",
-                                           "link_agreement", "min_link_seconds")},
+                           "diarization": {k: getattr(dcfg, k) for k in ("model", "min_speaker_seconds",
+                                           "min_turn_seconds", "merge_gap_seconds", "min_overlap_seconds")},
                            "speakerModel": speaker.model_id, "diarizationModel": diarizer.model_id},
               "references": ref_meta, "clips": clips, "crossClip": cross}
     (args.out / "voice_diagnostic.json").write_text(json.dumps(report, indent=1), encoding="utf-8")

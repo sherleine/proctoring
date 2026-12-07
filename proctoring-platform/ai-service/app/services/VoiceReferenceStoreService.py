@@ -25,7 +25,7 @@ def normalize_exam_id(exam_id: str) -> str:
     return exam_id.strip()
 
 
-def _key(exam_id: str, email_id: str, prefix: str = KEY_PREFIX) -> str:
+def reference_key(exam_id: str, email_id: str, prefix: str = KEY_PREFIX) -> str:
     # quote() keeps ":" out of both parts, so one exam/email can never reach another's key
     return f"{prefix}:{quote(normalize_exam_id(exam_id), safe='')}:{quote(normalize_email_id(email_id), safe='@')}"
 
@@ -50,7 +50,7 @@ class VoiceReferenceStore:
         self.recent_window_seconds = recent_window_seconds
 
     def get(self, exam_id: str, email_id: str) -> VoiceReference | None:
-        raw = self.client.get(_key(exam_id, email_id))  # plain GET: the TTL is not extended
+        raw = self.client.get(reference_key(exam_id, email_id))  # plain GET: the TTL is not extended
         if raw is None:
             return None
         record = json.loads(raw)
@@ -65,14 +65,14 @@ class VoiceReferenceStore:
         payload = json.dumps({"embedding": _floats(reference.embedding), "referenceId": reference.reference_id,
                               "enrolledAt": reference.enrolled_at, "modelVersion": model_version,
                               "voiceSeconds": reference.voice_seconds})
-        if not self.client.set(_key(exam_id, email_id), payload, ex=self.ttl_seconds):
+        if not self.client.set(reference_key(exam_id, email_id), payload, ex=self.ttl_seconds):
             raise redis.RedisError("Redis did not confirm the reference write")
         # clips judged against an earlier enrollment are not combined with clips judged against this one
-        self.client.delete(_key(exam_id, email_id, RECENT_KEY_PREFIX))
+        self.client.delete(reference_key(exam_id, email_id, RECENT_KEY_PREFIX))
         return reference
 
     def _recent_records(self, exam_id: str, email_id: str) -> list[dict]:
-        raw = self.client.get(_key(exam_id, email_id, RECENT_KEY_PREFIX))
+        raw = self.client.get(reference_key(exam_id, email_id, RECENT_KEY_PREFIX))
         oldest = time.time() - self.recent_window_seconds
         return [r for r in json.loads(raw) if r["at"] >= oldest] if raw else []
 
@@ -83,5 +83,5 @@ class VoiceReferenceStore:
     def add_recent(self, exam_id: str, email_id: str, embedding: np.ndarray, seconds: float) -> None:
         records = self._recent_records(exam_id, email_id)
         records.append({"embedding": _floats(embedding), "seconds": seconds, "at": time.time()})
-        self.client.set(_key(exam_id, email_id, RECENT_KEY_PREFIX), json.dumps(records[-RECENT_MAX_CLIPS:]),
+        self.client.set(reference_key(exam_id, email_id, RECENT_KEY_PREFIX), json.dumps(records[-RECENT_MAX_CLIPS:]),
                         ex=self.recent_window_seconds)
