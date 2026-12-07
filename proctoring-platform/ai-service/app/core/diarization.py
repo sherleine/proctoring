@@ -17,17 +17,17 @@ GRID_SECONDS = 0.01  # every speech mask is built on this 10 ms grid
 
 @dataclass(frozen=True)
 class DiarizationConfig:
-    model: str = "pyannote/speaker-diarization-community-1"
-    revision: str = "3533c8cf8e369892e6b79ff1bf80f7b0286a54ee"
+    model: str = "models/diarization-3.1.yaml"
+    revision: str = ""
     mode: str = "full"               # "full" pyannote pipeline, or legacy "segmentation" + IoU stitching
     cache_dir: Path | None = None
     offline: bool = False
     threads: int = 4
     activation: float = 0.5          # frame is "active" for a local speaker above this (binarized output: 0/1)
-    min_speaker_seconds: float = 1.0  # a local speaker must be active this long in a window to count
-    min_turn_seconds: float = 0.3
-    merge_gap_seconds: float = 0.5   # pauses shorter than this inside one speaker's speech are closed
-    min_overlap_seconds: float = 0.5
+    min_speaker_seconds: float = 0.35  # retain brief second-speaker activity
+    min_turn_seconds: float = 0.15
+    merge_gap_seconds: float = 0.25  # close only very short pauses within one speaker track
+    min_overlap_seconds: float = 0.2
     link_agreement: float = 0.5       # stitch two windows' local speakers when their shared-time activity agrees this much (IoU)
     min_link_seconds: float = 0.3     # ... and both are active for at least this long in the shared time
 
@@ -76,7 +76,9 @@ class DiarizationModel:
         self._lock = threading.Lock()
         if config.mode not in ("full", "segmentation"):
             raise ValueError("diarization mode must be 'full' or 'segmentation'")
-        self.model_id = f"{config.model.split('/')[-1]}@{config.revision[:8]}:{config.mode}"
+        model_name = Path(config.model).stem if Path(config.model).suffix else config.model.split("/")[-1]
+        revision = config.revision[:8] if config.revision else "config"
+        self.model_id = f"{model_name}@{revision}:{config.mode}"
 
     @property
     def loaded(self) -> bool:
@@ -91,13 +93,19 @@ class DiarizationModel:
         from pyannote.audio import Pipeline
 
         torch.set_num_threads(max(1, self.config.threads))
-        pipeline = Pipeline.from_pretrained(self.config.model, token=self._token, revision=self.config.revision)
+        model_path = Path(self.config.model)
+        if not model_path.is_absolute():
+            model_path = Path(__file__).resolve().parents[2] / model_path
+        if model_path.is_file():
+            pipeline = Pipeline.from_pretrained(str(model_path), token=self._token)
+        else:
+            pipeline = Pipeline.from_pretrained(self.config.model, token=self._token, revision=self.config.revision or None)
         if pipeline is None:
             raise RuntimeError("diarization model could not be loaded (gated model: accept its conditions and set HF_TOKEN)")
         pipeline.to(torch.device("cpu"))
         self._pipeline = pipeline
         self._token = None
-        log.info("Diarization model loaded", extra={"model": self.config.model, "revision": self.config.revision,
+        log.info("Diarization model loaded", extra={"model": self.config.model, "revision": self.config.revision or "local-config",
                                                     "offline": self.config.offline, "device": "cpu"})
 
     def diarize(self, samples: np.ndarray) -> DiarizationResult:
@@ -127,6 +135,8 @@ class DiarizationModel:
         cfg = self.config
         n_grid = _grid_size(duration)
         any_speech = _mask([span for spans in raw.values() for span in spans], n_grid)
+        raw_masks = [_mask(spans, n_grid) for spans in raw.values()]
+        raw_overlap_seconds = float((np.sum(raw_masks, axis=0) >= 2).sum() * GRID_SECONDS) if raw_masks else 0.0
         per_speaker = {label: _segments(_mask(spans, n_grid), duration, cfg) for label, spans in raw.items()}
         per_speaker = {k: v for k, v in per_speaker.items() if v and sum(e - s for s, e in v) >= cfg.min_speaker_seconds}
         order = sorted(per_speaker, key=lambda k: per_speaker[k][0][0])  # anonymous labels by first appearance
@@ -136,6 +146,11 @@ class DiarizationModel:
         masks = {key: _mask(per_speaker[key], n_grid) for key in order}
         overlap_mask = np.sum(list(masks.values()), axis=0) >= 2 if masks else np.zeros(n_grid, dtype=bool)
         overlaps = [(s, e) for s, e in _segments(overlap_mask, duration, cfg) if e - s >= cfg.min_overlap_seconds]
+        log.debug("Diarization post-processing", extra={
+            "rawSpeakerCount": len(raw), "retainedSpeakerCount": len(order),
+            "rawOverlapSeconds": round(raw_overlap_seconds, 3),
+            "retainedOverlapSeconds": round(sum(e - s for s, e in overlaps), 3),
+        })
 
         speakers = [_speaker_info(names[key], masks[key], _segments(masks[key] & ~overlap_mask, duration, cfg), samples)
                     for key in order]
