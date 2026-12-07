@@ -63,7 +63,8 @@ def test_routes_are_registered():
 
     paths = main.app.openapi()["paths"]
     assert {path: set(ops) for path, ops in paths.items()} == {
-        "/health/live": {"get"}, "/health/ready": {"get"}, "/voice/enroll": {"post"}, "/voice/verify": {"post"}}
+        "/health/live": {"get"}, "/health/ready": {"get"}, "/voice/enroll": {"post"}, "/voice/enrollment": {"get"},
+        "/voice/verify": {"post"}}
     assert TestClient(main.app).get("/health/live").json() == {"status": "live"}  # no lifespan: no models loaded
 
 
