@@ -12,7 +12,6 @@ using Proctoring.Infrastructure.Persistence;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// ---------------------------------------------------------------- configuration
 // Local development reads the repository's .env (real environment variables take precedence).
 string? dotEnvFile = null;
 if (builder.Environment.IsDevelopment())
@@ -24,7 +23,6 @@ var (settings, tokenSecret, redisSettings) = builder.Services.AddValidatedSettin
 if (builder.Configuration["ASPNETCORE_URLS"] is { Length: > 0 } urls && string.IsNullOrEmpty(builder.Configuration["urls"]))
     builder.WebHost.UseUrls(urls);
 
-// ---------------------------------------------------------------- logging
 builder.Logging.ClearProviders();
 // The framework logs every exception that reaches the exception handler as an error with a stack trace,
 // including expected ones (401/404/409). AppExceptionHandler logs unexpected exceptions itself, so the
@@ -45,7 +43,6 @@ else
     builder.Logging.AddSimpleConsole(o => o.IncludeScopes = true);
 }
 
-// ---------------------------------------------------------------- services
 builder.Services.AddSingleton(TimeProvider.System);
 // Relative paths resolve against the content root (the API project folder; /app in Docker), which is
 // also where `dotnet ef database update` runs, so the CLI and the app always use the same file.
@@ -85,7 +82,6 @@ else if (redisSettings is not null)
 if (tokenSecret.IsEphemeral)
     app.Logger.LogWarning("SESSION_TOKEN_SECRET is not set: using a random per-process secret. Idempotent session-create retries will not survive a restart.");
 
-// ---------------------------------------------------------------- database
 if (settings.MigrateOnStart)
 {
     using var scope = app.Services.CreateScope();
@@ -94,7 +90,6 @@ if (settings.MigrateOnStart)
     app.Logger.LogInformation("Database migrations applied to {DatabasePath}", databasePath);
 }
 
-// ---------------------------------------------------------------- pipeline
 app.UseMiddleware<CorrelationIdMiddleware>();
 app.UseExceptionHandler();
 app.UseStatusCodePages(async ctx =>

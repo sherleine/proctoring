@@ -9,7 +9,7 @@ public sealed class SessionOptions
     [Range(0.01, 48)]
     public double MaxDurationHours { get; set; } = 6;
 
-    /// <summary>SESSION_UPLOAD_GRACE_SECONDS: uploads still accepted this long after the session ended (Phase 3).</summary>
+    /// <summary>SESSION_UPLOAD_GRACE_SECONDS: uploads still accepted this long after the session ended.</summary>
     [Range(0, 3600)]
     public int UploadGraceSeconds { get; set; } = 120;
 

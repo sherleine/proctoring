@@ -11,16 +11,16 @@ from app.core.result_cache import ResultCache, audio_key
 from app.utils.audio_utils import SAMPLE_RATE
 
 log = logging.getLogger(__name__)
-MIN_SPEECH_SECONDS = 0.25  # less than this in total is reported as "no verified speech"
+MIN_SPEECH_SECONDS = 0.25
 
 
 @dataclass(frozen=True)
 class VadResult:
-    segments: list[tuple[float, float]]  # seconds, ordered
+    segments: list[tuple[float, float]]
     speech_seconds: float
     speech_ratio: float
-    max_probability: float  # highest per-window speech probability (0..1)
-    mean_speech_probability: float | None  # mean probability inside the detected segments
+    max_probability: float
+    mean_speech_probability: float | None
     threshold: float
 
     @property
@@ -33,7 +33,7 @@ class VadModel:
         self.threshold = threshold
         self._model = None
         self._lock = threading.RLock()
-        self._cache = ResultCache()  # the upload and /voice/verify analyse the same clip: computed once
+        self._cache = ResultCache()
         self.model_id = f"silero-vad-{version('silero-vad')}"
 
     @property
@@ -45,16 +45,16 @@ class VadModel:
         from silero_vad import load_silero_vad
 
         torch.set_num_threads(max(1, min(4, torch.get_num_threads())))
-        with warnings.catch_warnings():  # torch.jit.load deprecation notice (prints a local library path)
+        with warnings.catch_warnings():
             warnings.simplefilter("ignore", FutureWarning)
-            self._model = load_silero_vad()  # model file ships inside the package: no download
+            self._model = load_silero_vad()
         log.info("VAD model loaded", extra={"model": self.model_id, "device": "cpu", "threshold": self.threshold})
 
     def detect(self, samples: np.ndarray) -> VadResult:
         if self._model is None:
             raise TransientEventError("VAD model is not loaded")
         key = audio_key(samples, self.threshold)
-        with self._lock:  # held across the cache check, so a clip arriving twice at once is analysed once
+        with self._lock:  # held across the cache check so concurrent copies of a clip are analysed once
             cached = self._cache.get(key)
             if cached is not None:
                 return cached
@@ -71,14 +71,12 @@ class VadModel:
                 audio = torch.from_numpy(samples)
                 probabilities = self._model.audio_forward(audio, SAMPLE_RATE).squeeze(0).numpy()
                 self._model.reset_states()
-                # The same per-512-sample probabilities get_speech_timestamps() would compute by calling the model
-                # once per chunk again (a second pass, ~5 600 calls for 3 minutes - several times slower with the
-                # CUDA build of PyTorch); its timestamps come from exactly this function.
+                # One forward pass; get_speech_timestamps() would run the model a second time per chunk.
                 stamps = get_speech_timestamps_from_probs(probabilities.tolist(), threshold=self.threshold,
                                                           sampling_rate=SAMPLE_RATE, min_speech_duration_ms=250,
                                                           min_silence_duration_ms=300, speech_pad_ms=30,
                                                           audio_length_samples=len(samples))
-        except Exception as exc:  # inference failure: retry later, never guess
+        except Exception as exc:
             raise TransientEventError(f"VAD inference failed ({type(exc).__name__})") from exc
 
         duration = len(samples) / SAMPLE_RATE

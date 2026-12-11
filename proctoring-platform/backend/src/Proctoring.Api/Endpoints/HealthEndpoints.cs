@@ -8,7 +8,7 @@ public static class HealthEndpoints
 {
     /// <summary>
     /// /health/live: the process is running (no dependencies checked; used to restart a hung container).
-    /// /health/ready: dependencies are reachable (database now; Redis is added in Phase 3).
+    /// /health/ready: dependencies (database, and Redis when it is the queue) are reachable.
     /// </summary>
     public static void MapHealthEndpoints(this IEndpointRouteBuilder app)
     {

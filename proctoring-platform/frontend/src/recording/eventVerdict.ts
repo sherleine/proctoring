@@ -1,16 +1,9 @@
-// The single verdict shown for one exam event. It combines the two independent checks of the clip:
-//   1. voice identity - POST /voice/verify: is this the enrolled candidate's voice? (event.voiceCheck)
-//   2. other voices   - the exam analysis (Tier 1 rules): a second speaker, overlap, background talk (event.result)
-// Either one finding a violation makes the event Invalid; a single, different person speaking alone is therefore
-// Invalid even though the "other voices" check finds nothing.
+// One verdict per event, combining the voice check (POST /voice/verify) with the other-voices analysis.
+// Either finding a violation makes it Invalid (an inconclusive voice counts). Valid needs a matched voice.
+// too-short / no-speech / not-checked are never Valid and never a violation.
 import type { VoiceCheck } from "../storage/eventStore";
 import type { AnalysisResult } from "../types/contracts";
 
-// valid: only when the voice was positively matched to the enrolled voice and no other voices were found.
-// invalid: a violation - includes an inconclusive voice (not confirmed as the candidate: between the thresholds, too
-// short to rule out, or another voice may be mixed in).
-// too-short / no-speech: the clip had too little speech to process, or none. Not a violation, never Valid.
-// not-checked: the voice was not verified (no enrollment, check failed or missing). Not a violation, never Valid.
 export type Verdict = "invalid" | "valid" | "too-short" | "no-speech" | "not-checked" | "pending";
 
 export interface EventVerdict {
@@ -20,12 +13,10 @@ export interface EventVerdict {
 
 export interface ReviewSummary {
   valid: boolean;
-  /** false: the clip had too little speech to be checked for other voices. */
   checked: boolean;
   reason: string;
 }
 
-/** The "other voices" check, from the analysis' Tier 1 observations. */
 export function summarize(result: AnalysisResult): ReviewSummary {
   const flags = (result.observations ?? []).filter((o) => o.category === "review").map((o) => o.observationType as string);
   const checked = result.diarization?.available ?? true;
@@ -54,7 +45,6 @@ function voiceViolation(check: VoiceCheck | undefined): string | null {
   return "More than one voice was detected (voice check).";
 }
 
-/** result: the completed analysis, or null while it has not arrived. */
 export function eventVerdict(result: AnalysisResult | null, voiceCheck: VoiceCheck | undefined): EventVerdict | null {
   const analysis = result && result.status === "completed" ? summarize(result) : null;
   if (!analysis && !voiceCheck) return null;
@@ -76,6 +66,5 @@ export function eventVerdict(result: AnalysisResult | null, voiceCheck: VoiceChe
   const reasons = [voiceNote ?? "The voice was not checked.", analysis.reason].filter((r): r is string => r !== null);
   if (status === "no_speech") return { verdict: "no-speech", reasons };
   if (status === "insufficient_speech") return { verdict: "too-short", reasons };
-  // Valid only when the voice itself was verified; ruling out other voices alone is not enough.
   return { verdict: voiceMatched ? "valid" : "not-checked", reasons };
 }

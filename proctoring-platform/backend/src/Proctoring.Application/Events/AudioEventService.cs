@@ -147,7 +147,6 @@ public sealed class AudioEventService(
         return await events.ListAsync(session.Id, _options.ListLimit, ct);
     }
 
-    // ------------------------------------------------------------------ helpers
 
     private async Task<UploadResult> PublishNewAsync(AudioEvent audioEvent, CancellationToken ct)
     {

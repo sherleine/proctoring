@@ -7,7 +7,7 @@ public enum AudioEventStatus
     Received,
     /// <summary>Published to the processing queue.</summary>
     Queued,
-    /// <summary>An AI worker is analysing it (set by the results consumer, next phase).</summary>
+    /// <summary>An AI worker is analysing it (set by the results consumer).</summary>
     Processing,
     Completed,
     /// <summary>Processing failed (or the audio could not be kept); see ErrorCode.</summary>
@@ -61,13 +61,13 @@ public sealed class AudioEvent
     public DateTime? QueuedAt { get; private set; }
     public AudioEventStatus Status { get; private set; }
 
-    /// <summary>AI deliveries so far (maintained by the results consumer, next phase).</summary>
+    /// <summary>AI deliveries so far (maintained by the results consumer).</summary>
     public int Attempts { get; private set; }
 
     public string? ErrorCode { get; private set; }
     public string? ErrorMessage { get; private set; }
 
-    /// <summary>analysis-result.v1.json document once processing completed (next phase).</summary>
+    /// <summary>analysis-result.v1.json document once processing completed.</summary>
     public string? ResultJson { get; private set; }
 
     /// <summary>Short lease so that only one publisher enqueues the event at a time.</summary>
@@ -132,7 +132,6 @@ public sealed class AudioEvent
         string.Equals(MetadataSha256, metadataSha256, StringComparison.Ordinal)
         && string.Equals(AudioSha256, audioSha256, StringComparison.Ordinal);
 
-    // ------------------------------------------------------------------ lifecycle
 
     private static readonly Dictionary<AudioEventStatus, AudioEventStatus[]> Allowed = new()
     {
@@ -171,8 +170,7 @@ public sealed class AudioEvent
         PublishLeaseUntil = null;
     }
 
-    // ------------------------------------------------------------------ analysis results (from the processing service)
-    // These are idempotent: a result message can be delivered more than once (at-least-once streams).
+    // Analysis results are idempotent: a result message can be delivered more than once (at-least-once streams).
     // COMPLETED and DEAD_LETTERED are final - later or duplicate messages never overwrite them.
 
     /// <summary>True when no further analysis message may change this event.</summary>

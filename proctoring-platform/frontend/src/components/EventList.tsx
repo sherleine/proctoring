@@ -21,8 +21,6 @@ const voiceLabel: Record<string, [string, string]> = {
   not_enrolled: ["Voice: no enrolled voice for this exam", "warn"],
 };
 
-/** Result of comparing this clip with the candidate's enrolled voice (POST /voice/verify): the heading only - the
- *  reasoning (similarity, thresholds) is not shown to the candidate. */
 function VoiceBadge({ check }: { check?: VoiceCheck }) {
   if (!check) return null;
   if (check.state === "pending") return <div className="voice"><span className="badge busy">Voice: checking…</span></div>;

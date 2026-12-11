@@ -9,9 +9,7 @@ import redis
 
 from app.utils.time_utils import utc_now_iso
 
-# One reference voice per exam and candidate: voice_reference:{exam_id}:{email}. Written only by an explicit
-# enrollment (which replaces the previous one), never by verification. The TTL is fixed when the reference is
-# enrolled and is not extended by verification.
+# One reference voice per exam and candidate, written only by enrollment. Verification never extends its TTL.
 KEY_PREFIX = "voice_reference"
 RECENT_KEY_PREFIX = "voice_recent"
 RECENT_MAX_CLIPS = 5
@@ -37,7 +35,7 @@ def _floats(embedding: np.ndarray) -> list[float]:
 @dataclass(frozen=True)
 class VoiceReference:
     embedding: np.ndarray
-    reference_id: str        # new for every enrollment: tells which enrollment a verification was compared with
+    reference_id: str
     enrolled_at: str
     model_version: str
     voice_seconds: float | None

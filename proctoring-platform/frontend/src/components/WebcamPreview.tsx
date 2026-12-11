@@ -6,10 +6,7 @@ const offText: Record<DeviceState, string> = {
   denied: "Camera permission denied", unavailable: "No camera available", disconnected: "Camera disconnected",
 };
 
-/**
- * Live camera preview ONLY. The stream is shown in a <video> element and nothing else: it is never passed to a
- * MediaRecorder, never drawn to a canvas, never sampled for frames and never uploaded. The exam records audio only.
- */
+/** Live preview only: the camera stream is never recorded, sampled or uploaded. */
 export function WebcamPreview({ stream, camera }: { stream: MediaStream | null; camera: DeviceState }) {
   const video = useRef<HTMLVideoElement>(null);
   const live = camera === "on" && !!stream && stream.getVideoTracks().some((t) => t.readyState === "live");

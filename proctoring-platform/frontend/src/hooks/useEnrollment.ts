@@ -1,8 +1,3 @@
-// Voice enrollment, before every exam: the candidate reads one sentence aloud.
-// The recording uses the same speech detector as the exam (microphone only, audio only): it records from the
-// first speech until the candidate stops talking, then the 16 kHz WAV clip is sent to POST /voice/enroll. It becomes
-// the reference voice for this exam and email (replacing any earlier enrollment) only if exactly one voice spoke long
-// enough and the AI service stored it; otherwise the candidate is asked to record again.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { VoiceApiError, VoiceClient } from "../api/voiceClient";
 import { AudioPipeline, type PipelineEvent } from "../audio/audioPipeline";
@@ -13,7 +8,6 @@ export type EnrollmentStatus = "idle" | "checking" | "not-enrolled" | "recording
 export interface EnrollmentState {
   email: string;
   status: EnrollmentStatus;
-  /** Why the last check or recording did not succeed, or a confirmation. */
   message: string | null;
   speaking: boolean;
   levelDbfs: number;
@@ -97,7 +91,6 @@ export function useEnrollment() {
     }
   }, [patch, state.email]);
 
-  /** Starts recording; ends by itself when the candidate stops talking (or after 30 s, or via stopRecording). */
   const record = useCallback(async (micId: string) => {
     const r = rec.current;
     r.done = false;
@@ -141,11 +134,10 @@ export function useEnrollment() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [patch, stopCapture, submit]);
 
-  /** Finishes early: whatever speech was recorded is submitted; none at all -> ask to record again. */
   const stopRecording = useCallback(async () => {
     const r = rec.current;
     if (!r.pipeline || r.done) return;
-    await r.pipeline.flush(); // closes a sentence in progress -> delivered as an "event" to onMessage
+    await r.pipeline.flush();
     if (!r.done) {
       r.done = true;
       await stopCapture();

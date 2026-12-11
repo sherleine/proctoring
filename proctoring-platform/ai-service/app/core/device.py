@@ -1,5 +1,3 @@
-"""Where PyTorch models run (AI_DEVICE): "auto" uses the GPU when CUDA is available, "cuda" asks for it, "cpu" never
-uses it. A missing GPU never stops the service: it falls back to the CPU with a warning."""
 import logging
 
 log = logging.getLogger(__name__)

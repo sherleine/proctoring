@@ -1,7 +1,4 @@
-// Orchestrates one exam: devices -> session -> speech detection -> events -> uploads -> live results.
-// Two independent streams: the microphone (audio only) feeds speech detection and the audio clips; the camera
-// (video only) feeds the on-page preview and nothing else. No video is ever recorded, sampled or uploaded.
-// Every saved speech clip is also compared with the candidate's enrolled voice (POST /voice/verify).
+// One exam: devices -> session -> speech detection -> clips -> uploads and voice checks -> live results.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiClient, ApiError } from "../api/client";
 import { VoiceApiError } from "../api/voiceClient";
@@ -22,7 +19,6 @@ export type DeviceState = "off" | "requesting" | "on" | "denied" | "unavailable"
 export interface ExamState {
   phase: Phase;
   session: Session | null;
-  /** Live preview only - the camera stream is never recorded, sampled or uploaded. */
   camera: DeviceState;
   microphone: DeviceState;
   vad: "off" | "loading" | "ready" | "error";
@@ -32,13 +28,10 @@ export interface ExamState {
   currentEventStartedAt: number | null;
   stream: StreamState | "off";
   tabHidden: boolean;
-  /** Microphone in use (browser label), the selectable microphones and the chosen one ("" = default). */
   micLabel: string | null;
   micDevices: { id: string; label: string }[];
   micId: string;
-  /** Loudest level and highest speech probability of the last 5 s - for checking the microphone. */
   recent: { peakDbfs: number; peakProbability: number };
-  /** Pipeline health, shown on the page. */
   diag: Diagnostics;
   events: LocalEvent[];
   errors: string[];
@@ -46,13 +39,13 @@ export interface ExamState {
 }
 
 export interface Diagnostics {
-  audioSeconds: number; // microphone audio analysed by the speech detector so far
-  lastFrameAt: number; // wall time of the latest analysed audio (0 = none yet)
+  audioSeconds: number;
+  lastFrameAt: number;
   contextState: string;
   micMuted: boolean;
-  detected: number; // events produced by the detector
-  saved: number; // events stored in IndexedDB
-  uploaded: number; // events accepted by the backend
+  detected: number;
+  saved: number;
+  uploaded: number;
 }
 
 const emptyDiag: Diagnostics = { audioSeconds: 0, lastFrameAt: 0, contextState: "closed", micMuted: false, detected: 0, saved: 0, uploaded: 0 };
@@ -94,7 +87,6 @@ const initial: ExamState = {
   micLabel: null, micDevices: [], micId: "", recent: { peakDbfs: -100, peakProbability: 0 }, diag: emptyDiag,
 };
 
-/** voiceEmail: the email whose voice is enrolled (null until enrollment is done) - the exam needs it to start. */
 export function useExam(voiceEmail: string | null) {
   const [state, setState] = useState<ExamState>(() => ({ ...initial, micId: savedMic() }));
   const patch = useCallback((p: Partial<ExamState>) => setState((s) => ({ ...s, ...p })), []);
@@ -105,11 +97,10 @@ export function useExam(voiceEmail: string | null) {
   const refs = useRef({
     store: null as EventStore | null,
     queue: null as UploadQueue | null,
-    /** Settles when the local clip database has been opened (or failed to open); Start waits for it. */
     storeReady: null as Promise<void> | null,
     storeError: null as string | null,
-    media: null as MediaStream | null, // microphone only (audio tracks) - the only stream the audio pipeline sees
-    camera: null as MediaStream | null, // camera only (video tracks) - shown in the preview, never recorded
+    media: null as MediaStream | null,
+    camera: null as MediaStream | null,
     pipeline: null as AudioPipeline | null,
     updates: null as UpdateStream | null,
     session: null as StoredSession | null,
@@ -198,7 +189,7 @@ export function useExam(voiceEmail: string | null) {
         refs.current.store = store;
         refs.current.queue = new UploadQueue(store, api, tokenFor, upsert);
         refs.current.storeError = null;
-        // Housekeeping only: it reads every stored clip, so it must not hold up the exam.
+        // Runs in the background: it reads every stored clip.
         void store.deleteOlderThan(Date.now() - config.localRetentionDays * 86_400_000)
           .catch((err) => console.warn("Removing old local clips failed", err));
         const stored = loadStoredSession();
@@ -208,7 +199,7 @@ export function useExam(voiceEmail: string | null) {
           refs.current.sequence = events.reduce((m, e) => Math.max(m, e.sequenceNumber + 1), 0);
           patch({ session: stored.session, events, phase: stored.session.status === "ended" ? "ended" : "interrupted" });
           startUpdates(stored);
-          void refs.current.queue.kick(); // uploads interrupted by the reload
+          void refs.current.queue.kick();
         }
       } catch (err) {
         if (!refs.current.store) refs.current.storeError = (err as Error).message;
@@ -224,7 +215,6 @@ export function useExam(voiceEmail: string | null) {
   }, [addError, patch, startUpdates, upsert]);
 
 
-  /** Compares one saved clip with the enrolled voice. Runs beside the upload; a failure never affects the event. */
   const checkVoice = useCallback(async (event: LocalEvent) => {
     const r = refs.current;
     const email = r.voiceEmail;
@@ -318,15 +308,13 @@ export function useExam(voiceEmail: string | null) {
     }
   }, [addError, addNotice, patch, setDiag, stopCapture]);
 
-  /** Camera for the live preview only: a separate, video-only stream (audio: false) that is never recorded,
-   * sampled or uploaded. A missing or refused camera does not stop the exam - audio monitoring continues. */
   async function openCamera(): Promise<MediaStream | null> {
     patch({ camera: "requesting" });
     try {
       const camera = await navigator.mediaDevices.getUserMedia({ audio: false, video: { width: 640, height: 480, frameRate: 15 } });
       for (const track of camera.getVideoTracks()) {
         track.addEventListener("ended", () => {
-          if (refs.current.camera !== camera) return; // stopped on purpose (exam ended / restarted)
+          if (refs.current.camera !== camera) return;
           refs.current.camera = null;
           patch({ camera: "disconnected" });
           addNotice("The camera was disconnected - the preview is off. Audio monitoring continues.");
@@ -345,8 +333,6 @@ export function useExam(voiceEmail: string | null) {
     }
   }
 
-  /** Microphone: a separate, audio-only stream (video: false). This is the only stream the speech detector and
-   * the event clips are built from. */
   async function openMicrophone(): Promise<MediaStream> {
     patch({ microphone: "requesting" });
     const processing = config.micAudioProcessing;
@@ -377,7 +363,7 @@ export function useExam(voiceEmail: string | null) {
 
   const start = useCallback(async () => {
     const r = refs.current;
-    if (!r.store || !r.queue) await r.storeReady; // still opening: wait instead of failing
+    if (!r.store || !r.queue) await r.storeReady;
     if (!r.store || !r.queue) {
       return addError(`Local storage is not available in this browser${r.storeError ? ` (${r.storeError})` : ""}. `
         + "Close other tabs of this app, make sure it is not a private window, and reload the page.");
@@ -387,11 +373,11 @@ export function useExam(voiceEmail: string | null) {
     let devicesOpened = false;
     try {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error("This browser cannot access the camera and microphone. Use a current Chrome or Edge over http://localhost or https.");
-      const media = await openMicrophone(); // required: no microphone, no exam
+      const media = await openMicrophone();
       devicesOpened = true;
       r.media = media;
       watchTracks(media);
-      r.camera = await openCamera(); // optional: preview only
+      r.camera = await openCamera();
 
       if (!r.session || r.session.session.status === "ended") {
         const key = randomKey();
@@ -442,7 +428,7 @@ export function useExam(voiceEmail: string | null) {
   const end = useCallback(async () => {
     const r = refs.current;
     patch({ phase: "ending" });
-    await stopCapture(); // closes a speech event in progress and stores it
+    await stopCapture();
     patch({ camera: "off", microphone: "off", vad: "off", speaking: false, currentEventStartedAt: null, level: { probability: 0, rmsDbfs: -100 } });
     if (r.session) {
       try {
@@ -455,7 +441,6 @@ export function useExam(voiceEmail: string | null) {
       }
     }
     patch({ phase: "ended" });
-    // Uploads and live updates continue: results of the last clips still arrive.
   }, [addError, patch, stopCapture]);
 
   const newExam = useCallback(() => {
@@ -473,7 +458,7 @@ export function useExam(voiceEmail: string | null) {
     void stopCapture();
   }, [stopCapture]);
 
-  // Watchdog: during the exam, analysed audio must keep arriving. If it stops, say so and try to resume.
+  // Watchdog: if analysed audio stops arriving during the exam, report it and try to resume.
   useEffect(() => {
     if (state.phase !== "running") return;
     let warned = false;
@@ -492,7 +477,6 @@ export function useExam(voiceEmail: string | null) {
     return () => clearInterval(timer);
   }, [state.phase, addError]);
 
-  // Errors that would otherwise only reach the console.
   useEffect(() => {
     const onError = (e: ErrorEvent) => addError(`Unexpected error: ${e.message}`);
     const onRejection = (e: PromiseRejectionEvent) => addError(`Unexpected error: ${(e.reason as Error)?.message ?? String(e.reason)}`);

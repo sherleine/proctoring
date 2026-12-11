@@ -10,7 +10,7 @@ from app.services.DetectionRulesService import RulesConfig, ScoreScale
 from app.core.diarization import DiarizationResult, SpeakerInfo
 from app.core.vad import VadResult
 from app.services.VoiceReferenceStoreService import VoiceReferenceStore
-from app.services.VoiceVerifyService import EnrollmentConfig
+from app.services.VoiceVerifyService import ConsistencyConfig, EnrollmentConfig
 from tests.fakes import FakeRedis, wav_bytes
 
 A, B = np.array([1.0, 0.0], dtype=np.float32), np.array([0.0, 1.0], dtype=np.float32)
@@ -75,6 +75,8 @@ class FakeRuntime:
         self.scale = ScoreScale(same=0.4028, different=0.3188)
         self.voice_reference_store = VoiceReferenceStore(redis_client or FakeRedis(), ttl_seconds=3600)
         self.enrollment = EnrollmentConfig(min_voice_seconds=5.0)
+        self.consistency = ConsistencyConfig()
+        self.second_voice = None
 
     def scene(self, voices=1, embedding=A, speech=6.0, overlaps=(), voice_seconds=None):
         self.vad.speech_seconds = speech

@@ -1,5 +1,3 @@
-"""Everything the service runs: models, Redis client, audio store and worker threads (built once per process),
-and the FastAPI lifespan that starts and stops them. main.py only creates the app."""
 import logging
 import threading
 from contextlib import asynccontextmanager
@@ -24,7 +22,6 @@ log = logging.getLogger("app")
 
 
 class Runtime:
-
     def __init__(self, settings: Settings):
         self.streams = get_redis_streams()
         self.store = AudioStore(settings.audio_root)
@@ -41,7 +38,6 @@ class Runtime:
                               min_turn_seconds=settings.diarization_min_turn_seconds),
             token=settings.hf_token.get_secret_value() if settings.hf_token else None,
         ) if settings.diarization_enabled else None
-        # Optional second opinion for /voice/verify; needs the speaker model file (used only for clips over 10 s).
         self.second_voice = SecondVoiceDetector(
             settings.second_voice_model_file, settings.speaker_model_file, self.diarizer.config,
             num_threads=settings.speaker_threads) \
@@ -79,14 +75,14 @@ class Runtime:
                 self.speaker.load()
             if self.diarizer:
                 self.diarizer.load()
-        except Exception as exc:  # the API stays up; /health/ready reports the reason
+        except Exception as exc:  # the API stays up and /health/ready reports it
             self.model_error = f"Model loading failed ({type(exc).__name__})"
             log.exception("Model loading failed; the worker will not start")
             return
         if self.second_voice:
             try:
                 self.second_voice.load()
-            except Exception:  # optional: verification works without it, as before
+            except Exception:
                 log.warning("Second-voice detector not loaded; /voice/verify continues without it", exc_info=True)
                 self.second_voice = None
         for worker in self.workers:

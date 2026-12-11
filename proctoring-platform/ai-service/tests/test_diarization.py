@@ -1,15 +1,14 @@
 import numpy as np
 import pytest
 
-from app.core.diarization import DiarizationConfig, DiarizationModel
+from app.core.diarization import DiarizationConfig, DiarizationModel, postprocess_turns
 
 DURATION = 10.0
 
 
 def from_turns(turns: dict[str, list[tuple[float, float]]], **config):
-    """_from_turns() is pure: pyannote's speaker turns in, anonymous speakers / overlaps / exclusive speech out."""
-    service = DiarizationModel(DiarizationConfig(**config))
-    return service._from_turns(turns, DURATION, np.zeros(int(DURATION * 16_000), dtype=np.float32))
+    silence = np.zeros(int(DURATION * 16_000), dtype=np.float32)
+    return postprocess_turns(turns, DURATION, silence, DiarizationConfig(**config))
 
 
 def spans(result):

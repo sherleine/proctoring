@@ -22,7 +22,7 @@ from types import SimpleNamespace
 import numpy as np
 
 from app.config import get_settings
-from app.core.diarization import DiarizationConfig, DiarizationModel
+from app.core.diarization import DiarizationConfig, DiarizationModel, postprocess_turns
 from app.core.speaker_embedding import SpeakerEmbeddingModel
 from app.core.vad import VadModel
 from app.services.DetectionRulesService import RulesConfig, ScoreScale
@@ -112,7 +112,7 @@ def main() -> None:
         if n not in clips or n in reference_events:
             continue
         samples, _ = normalize_quiet(decode_wav(clips[n]).samples)
-        sh = post._from_turns(sherpa.raw_turns(samples), len(samples) / SAMPLE_RATE, samples)
+        sh = postprocess_turns(sherpa.raw_turns(samples), len(samples) / SAMPLE_RATE, samples, post.config)
         results["clips"].append({"event": n, "label": labels[n], "seconds": round(len(samples) / SAMPLE_RATE, 1),
                                  "sherpaSpeakers": sh.speaker_count, "sherpaOverlap": round(sh.overlap_seconds, 2),
                                  "models": {}})

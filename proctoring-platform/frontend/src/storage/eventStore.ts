@@ -27,18 +27,15 @@ export interface LocalEvent {
   result: AnalysisResult | null;
   backendError: { code: string; message: string } | null;
   createdAtMs: number;
-  /** Speaker verification of this clip against the candidate's enrolled voice (POST /voice/verify). Absent on
-   *  events stored before voice verification existed. */
   voiceCheck?: VoiceCheck;
 }
 
 export type VoiceCheck =
   | { state: "pending" }
   | { state: "done"; valid: boolean; verified: boolean; status: VoiceStatus; reason: string; similarity: number | null;
-      /** Absent on checks stored before the field existed. */ proctoringFlagged?: boolean }
+      proctoringFlagged?: boolean }
   | { state: "error"; reason: string };
 
-/** "no_speech": silence. "insufficient_speech": some speech, but too short to process. */
 export type VoiceStatus = "registered" | "match" | "mismatch" | "inconclusive" | "multiple_speakers" | "insufficient_speech"
   | "unusable_audio" | "not_enrolled" | "no_speech";
 
@@ -88,8 +85,7 @@ export class EventStore {
   }
 
   
-  /** Read-modify-write in ONE transaction, so concurrent updates (upload state, backend result, voice check)
-   *  never overwrite each other's fields with a stale copy. */
+  /** Read-modify-write in one transaction so concurrent updates never overwrite each other. */
   update(eventId: string, change: (e: LocalEvent) => Partial<LocalEvent>): Promise<LocalEvent | undefined> {
     return new Promise((resolve, reject) => {
       const transaction = this.db.transaction(STORE, "readwrite");

@@ -3,7 +3,6 @@ import { isValidEmail, type EnrollmentState } from "../hooks/useEnrollment";
 
 interface Props {
   enrollment: EnrollmentState;
-  /** false while an exam is starting/running: the email and voice cannot change mid-exam. */
   editable: boolean;
   onEmail(email: string): void;
   onCheck(): void;
@@ -11,7 +10,6 @@ interface Props {
   onStop(): void;
 }
 
-/** Step 1 of the exam: who is taking it (email), and their voice, recorded once by reading one sentence. */
 export function EnrollmentPanel({ enrollment, editable, onEmail, onCheck, onRecord, onStop }: Props) {
   const { email, status, message, speaking } = enrollment;
   const busy = status === "checking" || status === "recording" || status === "submitting";

@@ -1,5 +1,4 @@
-// Web Worker: Silero VAD (ONNX Runtime Web, WASM, single thread) + rolling buffer + event detection + WAV.
-// Frames arrive straight from the AudioWorklet (MessagePort); results go to the main thread.
+// Web Worker: Silero VAD, event detection and WAV encoding. Frames arrive from the AudioWorklet's MessagePort.
 import * as ort from "onnxruntime-web/wasm";
 import { EventDetector, type DetectorConfig, type DetectorOutput } from "./eventDetector";
 import { SileroVad, SILERO_FRAME_SAMPLES } from "./sileroVad";
@@ -24,7 +23,7 @@ const post = (msg: WorkerOut, transfer: Transferable[] = []) => (self as unknown
 let vad: SileroVad | null = null;
 let detector: EventDetector | null = null;
 let chain: Promise<void> = Promise.resolve();
-let framePort: MessagePort | null = null; // strong reference: the audio frames arrive on this port
+let framePort: MessagePort | null = null;
 let frameCount = 0;
 let failed = false;
 
@@ -69,10 +68,9 @@ self.onmessage = async (e: MessageEvent<WorkerIn>) => {
   const msg = e.data;
   if (msg.type === "init") {
     try {
-      // By default the runtime files are resolved by the bundler (Vite serves/emits them with the app).
       if (msg.ortBaseUrl) ort.env.wasm.wasmPaths = msg.ortBaseUrl;
-      ort.env.wasm.numThreads = 1; // no cross-origin isolation needed; the model is tiny
-      vad = await SileroVad.create(ort, msg.modelUrl); // loaded once per exam
+      ort.env.wasm.numThreads = 1;
+      vad = await SileroVad.create(ort, msg.modelUrl);
       detector = new EventDetector(msg.detector);
       post({ type: "ready" });
     } catch (err) {

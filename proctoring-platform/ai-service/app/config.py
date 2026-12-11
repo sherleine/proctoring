@@ -30,24 +30,16 @@ class Settings(BaseSettings):
 
     vad_threshold: float = Field(0.5, alias="VAD_THRESHOLD", gt=0, lt=1)
 
-    # Swagger at /docs. The variable keeps its original name so existing .env files still work.
+    # Swagger at /docs (legacy variable name kept for existing .env files).
     swagger_docs_enabled: bool = Field(False, alias="DEBUG_ANALYZE_ENDPOINT_ENABLED")
 
-    # Browser origins allowed to call the AI service directly (the exam page calls /voice/*). Comma-separated.
     cors_origins: str = Field("http://localhost:5173", alias="CORS_ORIGINS")
 
-    # How long an enrolled reference voice is kept in Redis, fixed at enrollment (verification does not extend it).
-    # A reference belongs to one exam; the candidate enrolls again before every exam.
     voice_reference_ttl_seconds: int = Field(24 * 3600, alias="VOICE_REFERENCE_TTL_SECONDS", gt=0)
-    # POST /voice/enroll: single-voice speech needed for a reference, and the clipped share above which it is rejected
     voice_enroll_min_voice_seconds: float = Field(12.0, alias="VOICE_ENROLL_MIN_VOICE_SECONDS", gt=0)
-    # Second-voice check from the consistency of the voice's 1.5 s pieces (-1 disables it)
-    # 0.19: no single-voice clip of the labelled real sessions fell below it (0.23 sent 3 of 45 to review)
     voice_consistency_min: float = Field(0.19, alias="VOICE_CONSISTENCY_MIN", ge=-1, le=1)
     voice_enroll_max_clipped_ratio: float = Field(0.01, alias="VOICE_ENROLL_MAX_CLIPPED_RATIO", ge=0, le=1)
-    # /voice/enroll ignores a second speaker with less speech of its own than this (a phantom "overlap"); 0: off
     voice_enroll_min_exclusive_seconds: float = Field(0.35, alias="VOICE_ENROLL_MIN_EXCLUSIVE_SECONDS", ge=0)
-    # How long the voices of a candidate's recent clips are kept, so a short clip can be judged with them.
     voice_recent_window_seconds: int = Field(300, alias="VOICE_RECENT_WINDOW_SECONDS", gt=0)
 
     speaker_enabled: bool = Field(True, alias="SPEAKER_ENABLED")
@@ -55,19 +47,15 @@ class Settings(BaseSettings):
                                      alias="SPEAKER_MODEL_PATH")
     speaker_same_threshold: float = Field(0.37, alias="SPEAKER_SAME_THRESHOLD", ge=-1, le=1)
     speaker_different_threshold: float = Field(0.3188, alias="SPEAKER_DIFFERENT_THRESHOLD", ge=-1, le=1)
-    # /voice/verify: a voice shorter than this is never declared a mismatch (too noisy), only a match or inconclusive
     speaker_confident_voice_seconds: float = Field(3.0, alias="SPEAKER_CONFIDENT_VOICE_SECONDS", gt=0)
     speaker_min_segment_seconds: float = Field(1.5, alias="SPEAKER_MIN_SEGMENT_SECONDS", gt=0)
     speaker_threads: int = Field(2, alias="SPEAKER_THREADS", ge=1, le=8)
 
-    # /voice/verify: second opinion on "more than one voice" (sherpa-onnx + segmentation-3.0 ONNX) before a match;
-    # it can only turn a match into "inconclusive" (Invalid). Optional: if the model is missing it is skipped.
     second_voice_enabled: bool = Field(True, alias="SECOND_VOICE_ENABLED")
     second_voice_model_path: Path = Field(Path("models/diarization/sherpa-onnx-pyannote-segmentation-3-0.onnx"),
                                           alias="SECOND_VOICE_MODEL_PATH")
 
-    # Where the diarization model (PyTorch) runs: auto = the GPU when CUDA is available, else the CPU; cuda; cpu.
-    # VAD and the speaker models stay on the CPU (small; the speaker model's thresholds were calibrated there).
+    # Diarization only; VAD and speaker models stay on the CPU, where their thresholds were calibrated.
     ai_device: str = Field("auto", alias="AI_DEVICE", pattern="^(auto|cuda|cpu)$")
 
     diarization_enabled: bool = Field(True, alias="DIARIZATION_ENABLED")

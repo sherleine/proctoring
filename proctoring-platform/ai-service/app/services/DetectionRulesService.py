@@ -16,49 +16,47 @@ IDENTITY_NOTE = "Speakers are anonymous; nobody is identified."
 class ScoreScale:
     same: float = 0.37
     different: float = 0.3188
-    different_median: float = 0.1136  # median similarity of two different speakers (calibration data)
-    # Short voices give noisy embeddings: the same person can score anywhere from ~0.2 to 0.4 against the enrolled
-    # reference on 2 s of speech, which overlaps the scores of a different person. So a voice shorter than
-    # `confident_seconds` can still be a match, but is never declared a mismatch (it is inconclusive instead).
+    different_median: float = 0.1136
+    # Short voices give noisy embeddings, so a voice shorter than this is never declared a mismatch.
     confident_seconds: float = 3.0
 
-    def __post_init__(self) -> None:    # same voice 
+    def __post_init__(self) -> None:
         if not -1.0 <= self.different < self.same <= 1.0:
             raise ValueError("voice thresholds must satisfy -1 <= different < same <= 1")
 
-    def different_for(self, voice_seconds: float) -> float | None:    #diff voice
+    def different_for(self, voice_seconds: float) -> float | None:
         return self.different if voice_seconds >= self.confident_seconds else None
 
-    def distinct_confidence(self, similarity: float) -> float:   # unsure
+    def distinct_confidence(self, similarity: float) -> float:
         span = max(self.different - self.different_median, 1e-6)
         return _clip(0.5 + 0.5 * (self.different - similarity) / span)
 
 
 @dataclass(frozen=True)
 class RulesConfig:
-    overlap_min_seconds: float = 0.25       # total overlap needed for OVERLAPPING_SPEECH_DETECTED
-    multiple_from_overlap: bool = True     # overlap alone supports MULTIPLE_SPEAKERS_DETECTED (two people at once)
-    background_level_db: float = 10.0      # a non-main speaker this much quieter than the main speaker = background
-    min_voice_seconds: float = 1.5         # non-overlapping speech needed before a speaker's voice is compared
+    overlap_min_seconds: float = 0.25
+    multiple_from_overlap: bool = True
+    background_level_db: float = 10.0
+    min_voice_seconds: float = 1.5
 
 
 @dataclass
-class SpeakerView:                   #foreach person detected in the clip, with their speech segments and estimated loudness is stored in this object
+class SpeakerView:
     label: str
     speech_seconds: float
     exclusive_seconds: float
     rms_dbfs: float | None
     turns: list[tuple[float, float]]
-    role: str = "uncertain"          # main / other / background / uncertain
-    main: bool = False               # the clip's main speaker (most non-overlapping speech)
-    level_estimated: bool = False    # rms_dbfs estimated from the energy increase during overlap
+    role: str = "uncertain"  # main / other / background / uncertain
+    main: bool = False
+    level_estimated: bool = False
 
 
-def observation_id(event_id: str, kind: str, start: float) -> str:       #if same clip is observed multiple times, the observationId will be same for all of them, so that they can be grouped together
+def observation_id(event_id: str, kind: str, start: float) -> str:
     return str(uuid.uuid5(NAMESPACE, f"{event_id}|{kind}|{start:.3f}"))
 
 
-def build(kind: str, session_id: str, event_id: str, start: float, end: float, confidence: float,        #it puts everything together in a dictionary, which is then sent to the event stream for further processing
+def build(kind: str, session_id: str, event_id: str, start: float, end: float, confidence: float,
           evidence: dict, model_name: str, model_version: str, confidence_kind: str = "model-score") -> dict:
     return {
         "observationId": observation_id(event_id, kind, start),
@@ -70,7 +68,7 @@ def build(kind: str, session_id: str, event_id: str, start: float, end: float, c
     }
 
 
-def speech_observation(session_id: str, event_id: str, vad, duration_seconds: float, model_name: str,       #says speech is detected or not, and builds an observation accordingly. It uses the VAD (Voice Activity Detection) results to determine if speech was detected and constructs the appropriate observation dictionary.
+def speech_observation(session_id: str, event_id: str, vad, duration_seconds: float, model_name: str,
                        model_version: str) -> dict:
     if vad.verified:
         start, end = vad.segments[0][0], vad.segments[-1][1]
@@ -87,14 +85,14 @@ def speech_observation(session_id: str, event_id: str, vad, duration_seconds: fl
                  model_name, model_version)
 
 
-def estimate_overlap_level(main_dbfs: float | None, overlap_dbfs: float | None) -> float | None:    #helps estimate how loud the second speaker is during overlapping speech segments. It takes the RMS levels of the main speaker and the overlapping segment, calculates the gain, and estimates the level of the second speaker based on that gain. If either of the RMS levels is None, it returns None.
+def estimate_overlap_level(main_dbfs: float | None, overlap_dbfs: float | None) -> float | None:
     if main_dbfs is None or overlap_dbfs is None:
         return None
     gain = 10 ** (max(overlap_dbfs - main_dbfs, 0.0) / 10) - 1
     return main_dbfs + max(10 * np.log10(max(gain, 1e-3)), -30.0)
 
 
-def assign_roles(views: list[SpeakerView], pair_similarity: dict[tuple[str, str], float], scale: ScoreScale,   #helps determine the role of each speaker in a given audio clip based on their speech characteristics and relationships to other speakers. It identifies the main speaker, estimates levels for quieter speakers, and assigns roles such as "main", "background", "other", or "uncertain" based on loudness, similarity to the main speaker, and other criteria defined in the configuration.
+def assign_roles(views: list[SpeakerView], pair_similarity: dict[tuple[str, str], float], scale: ScoreScale,
                  cfg: RulesConfig, overlap_dbfs: float | None = None) -> SpeakerView | None:
     if not views:
         return None
@@ -103,12 +101,12 @@ def assign_roles(views: list[SpeakerView], pair_similarity: dict[tuple[str, str]
     loudest = max(measured_loud, key=lambda v: v.rms_dbfs) if measured_loud else None
     if (loudest is not None and loudest is not by_time and by_time.rms_dbfs is not None
             and loudest.rms_dbfs - by_time.rms_dbfs >= cfg.background_level_db):
-        main = loudest  # `by_time` only out-talked a clearly louder speaker; that speaker is main instead
+        main = loudest
     else:
         main = by_time
     main.main = True
     main.role = "main"
-    for v in views:  # speakers heard only during overlap: estimate their level from the added energy
+    for v in views:  # speakers heard only during overlap get a level estimated from the added energy
         if v is not main and v.rms_dbfs is None and v.exclusive_seconds < 0.5:
             v.rms_dbfs = estimate_overlap_level(main.rms_dbfs, overlap_dbfs)
             v.level_estimated = v.rms_dbfs is not None
@@ -121,7 +119,7 @@ def assign_roles(views: list[SpeakerView], pair_similarity: dict[tuple[str, str]
         quieter = (v.rms_dbfs is not None and main.rms_dbfs is not None
                    and main.rms_dbfs - v.rms_dbfs >= cfg.background_level_db)
         if same_as_main:
-            v.role = "main"  # the same voice as the main speaker (diarization split one person in two)
+            v.role = "main"
         elif quieter:
             v.role = "background"
         elif distinct:
@@ -131,7 +129,7 @@ def assign_roles(views: list[SpeakerView], pair_similarity: dict[tuple[str, str]
     return main
 
 
-def distinct_voices(views: list[SpeakerView], pair_similarity: dict[tuple[str, str], float], scale: ScoreScale,      #counts the number of distinct voices in the clip, excluding the main speaker
+def distinct_voices(views: list[SpeakerView], pair_similarity: dict[tuple[str, str], float], scale: ScoreScale,
                     main: SpeakerView | None) -> int | None:
     if main is None:
         return None
@@ -143,7 +141,7 @@ def distinct_voices(views: list[SpeakerView], pair_similarity: dict[tuple[str, s
     return 1 + sum(1 for v in compared if _pair(pair_similarity, v.label, main.label) <= scale.different)
 
 
-def clip_observations(session_id: str, event_id: str, views: list[SpeakerView], main: SpeakerView | None,        #builds observations for the clip based on the detected speech characteristics and rules
+def clip_observations(session_id: str, event_id: str, views: list[SpeakerView], main: SpeakerView | None,
                       overlaps: list[tuple[float, float]], pair_similarity: dict[tuple[str, str], float],
                       scale: ScoreScale, cfg: RulesConfig,
                       model_name: str, model_version: str) -> list[dict]:
@@ -152,7 +150,6 @@ def clip_observations(session_id: str, event_id: str, views: list[SpeakerView], 
                   "backgroundLevelDb": cfg.background_level_db}
     overlap_total = round(sum(e - s for s, e in overlaps), 3)
 
-    # MULTIPLE_SPEAKERS_DETECTED: one observation, all supporting bases listed
     bases, confidences = [], []
     distinct_pairs = [{"speakers": [a, b], "similarity": round(sim, 4)}
                       for (a, b), sim in pair_similarity.items() if sim <= scale.different]
@@ -175,7 +172,6 @@ def clip_observations(session_id: str, event_id: str, views: list[SpeakerView], 
                           "note": "More than one voice in this clip. A second voice alone is not evidence of misconduct."},
                          model_name, model_version))
 
-    # OVERLAPPING_SPEECH_DETECTED
     if overlap_total >= cfg.overlap_min_seconds:
         out.append(build("OVERLAPPING_SPEECH_DETECTED", session_id, event_id, overlaps[0][0], overlaps[-1][1],
                          _overlap_confidence(overlap_total),
@@ -183,7 +179,6 @@ def clip_observations(session_id: str, event_id: str, views: list[SpeakerView], 
                           "thresholds": thresholds, "note": "Two or more people spoke at the same time."},
                          model_name, model_version, confidence_kind="rule"))
 
-    # BACKGROUND_CONVERSATION_DETECTED: per quieter non-main speaker
     for v in views:
         if v.role != "background" or main is None:
             continue

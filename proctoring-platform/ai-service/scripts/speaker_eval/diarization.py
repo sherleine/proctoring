@@ -9,7 +9,7 @@ Scenarios (8 s, real exam-room noise at 20 dB SNR, LibriSpeech voices):
   turns        A then B, 0.3 s gap                             -> 2 speakers, no overlap
   short_second A for most of the clip, B for ~1 s              -> 2 speakers (brief whisper / prompt)
   overlap      A, then B starts 1.5 s before A stops (0 dB)    -> 2 speakers, overlap
-Every system is run through the service's own post-processing (DiarizationModel._from_turns), so the comparison is
+Every system is run through the service's own post-processing (diarization.postprocess_turns), so the comparison is
 about the model, not about different thresholds.
 """
 from __future__ import annotations
@@ -23,7 +23,7 @@ from pathlib import Path
 
 import numpy as np
 
-from app.core.diarization import DiarizationConfig, DiarizationModel
+from app.core.diarization import DiarizationConfig, DiarizationModel, postprocess_turns
 from app.utils.audio_utils import SAMPLE_RATE, decode_wav, normalize_quiet
 from scripts.speaker_eval import data
 from scripts.speaker_eval.run_embeddings import item_rng, load_noise
@@ -167,7 +167,7 @@ def run(system_name: str, clips: int, split: str = "test", real: bool = True) ->
             t = time.perf_counter()
             raw = system.raw_turns(samples)
             times.append(time.perf_counter() - t)
-            result = post._from_turns(raw, len(samples) / SAMPLE_RATE, samples)
+            result = postprocess_turns(raw, len(samples) / SAMPLE_RATE, samples, post.config)
             rows.append({**meta, **score_clip(ref, result, scenario)})
     real = real_clips(system, post) if real else None
     from scripts.speaker_eval.embedders import peak_memory_mb
@@ -197,7 +197,7 @@ def real_clips(system, post) -> dict:
             continue
         samples, _ = normalize_quiet(decode_wav(path.read_bytes()).samples)
         t = time.perf_counter()
-        result = post._from_turns(system.raw_turns(samples), len(samples) / SAMPLE_RATE, samples)
+        result = postprocess_turns(system.raw_turns(samples), len(samples) / SAMPLE_RATE, samples, post.config)
         times.append(time.perf_counter() - t)
         counts[result.speaker_count] = counts.get(result.speaker_count, 0) + 1
         overlaps += bool(result.overlaps)

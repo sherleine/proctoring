@@ -9,8 +9,7 @@ export interface DetectorConfig {
   silenceMs: number; 
   preRollMs: number; 
   tailPadMs: number; 
-  /** Longest clip before it is split into parts (overlapping by overlapMs). 0: no limit - one clip per stretch of
-   *  speech, however long, ended only by silenceMs of silence. */
+  /** Longest clip before it is split into overlapping parts. 0: no limit. */
   maxEventMs: number;
   overlapMs: number;
   bufferMs: number; 
@@ -54,15 +53,13 @@ interface Candidate {
   maxProbability: number;
 }
 
-// Extra room in the rolling buffer for a speech candidate that is still being confirmed.
 const CANDIDATE_HEADROOM_MS = 5000;
 
 export class EventDetector {
   private readonly ring: Float32Array;
-  /** The clip being recorded, from its first sample (the pre-roll) on; grows as long as the speech lasts. */
   private clip: Float32Array = new Float32Array(0);
   private clipLength = 0;
-  private total = 0; // samples received so far (never reset during the exam)
+  private total = 0;
   private candidate: Candidate | null = null;
   private recording: Recording | null = null;
   private noiseFloor: number | null = null;
@@ -78,8 +75,7 @@ export class EventDetector {
     if (cfg.maxEventMs > 0 && cfg.overlapMs >= cfg.maxEventMs) throw new Error("overlap must be shorter than the maximum event");
     if (cfg.tailPadMs > cfg.silenceMs) throw new Error("tailPad must not exceed the silence that ends an event");
     this.ms = (ms) => Math.round((ms / 1000) * cfg.sampleRate);
-    // Only what precedes a clip lives here (pre-roll, the candidate, a split's overlap); a clip's own audio is copied
-    // into `clip` as it arrives, so its length is not bounded by this buffer.
+    // Holds only what precedes a clip; the clip itself grows in `clip`, so its length is unbounded.
     this.ring = new Float32Array(this.ms(Math.max(cfg.bufferMs, cfg.preRollMs, cfg.overlapMs) + cfg.silenceMs
       + CANDIDATE_HEADROOM_MS));
   }
@@ -101,7 +97,6 @@ export class EventDetector {
     return this.eventsEmitted;
   }
 
-  /** Feeds one frame (usually 512 samples) and its speech probability. Never throws for valid input. */
   push(frame: Float32Array, probability: number): DetectorOutput[] {
     const p = Number.isFinite(probability) ? probability : 0;
     const frameStart = this.total;
@@ -178,7 +173,7 @@ export class EventDetector {
     this.eventsEmitted++;
     const start = r.clipStart;
     const samples = this.clip.slice(0, Math.max(0, Math.min(this.clipLength, end - start)));
-    this.clip = new Float32Array(0); // a long clip's buffer is released as soon as it is handed over
+    this.clip = new Float32Array(0);
     this.clipLength = 0;
     return {
       type: "event",
@@ -213,7 +208,6 @@ export class EventDetector {
     return out;
   }
 
-  /** Starts a clip at `start` with what the rolling buffer still holds from there up to now. */
   private startClip(start: number): void {
     const head = this.read(start, this.total);
     this.clip = new Float32Array(Math.max(head.length * 2, this.ms(10_000)));

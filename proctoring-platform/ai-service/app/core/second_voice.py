@@ -1,15 +1,6 @@
-"""Second opinion on "is more than one person speaking?", used by /voice/verify before a clip is called a match.
-
-Backend: sherpa-onnx with the pyannote segmentation-3.0 model exported to ONNX (MIT). On real labelled exam clips it
-heard a second voice in 21 of 38 multi-voice clips where the main pyannote pipeline heard 12 (and it heard every one
-of those 12), at about a tenth of the cost (docs/evaluation/speaker-models.md, section 10). It also raises more false
-alarms, so its finding only turns a match into "inconclusive" (Invalid, labelled apart from a mismatch).
-
-Clips of 10 s or less fit in one segmentation window, so sherpa-onnx skips clustering and the embedding model (the
-service's speaker model file) has no effect on them; it is only needed for longer uploads.
-
-This is optional: if the model is missing, fails to load or fails on a clip, verification carries on without it.
-"""
+"""Optional second check for more than one voice (sherpa-onnx segmentation-3.0), run before /voice/verify calls a
+clip a match. It catches more second voices than the main pipeline but raises more false alarms, so it can only turn
+a match into inconclusive. See docs/evaluation/speaker-models.md, section 10."""
 from __future__ import annotations
 
 import hashlib
@@ -29,7 +20,7 @@ class SecondVoiceDetector:
     def __init__(self, segmentation_path: Path, embedding_path: Path, config: DiarizationConfig, num_threads: int = 2):
         self.segmentation_path = Path(segmentation_path)
         self.embedding_path = Path(embedding_path)
-        self.config = config  # the service's diarization post-processing (minimum speaker time, overlap, ...)
+        self.config = config
         self.num_threads = num_threads
         self._sd = None
         self._lock = threading.Lock()
@@ -60,13 +51,12 @@ class SecondVoiceDetector:
         log.info("Second-voice detector loaded", extra={"model": self.model_id, "device": "cpu"})
 
     def diarize(self, samples: np.ndarray) -> DiarizationResult | None:
-        """The clip's voices after the service's post-processing; None if the detector is unavailable or failed."""
         if self._sd is None:
             return None
         try:
             with self._lock:
                 segments = self._sd.process(np.ascontiguousarray(samples, dtype=np.float32)).sort_by_start_time()
-        except Exception:  # a second opinion must never break verification
+        except Exception:
             log.warning("Second-voice detector failed on a clip; verification continues without it", exc_info=True)
             return None
         raw: dict[str, list[tuple[float, float]]] = {}

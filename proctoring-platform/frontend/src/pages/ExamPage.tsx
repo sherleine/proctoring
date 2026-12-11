@@ -17,7 +17,6 @@ export function ExamPage() {
   }, []);
 
   const running = state.phase === "running";
-  // The email and enrolled voice are fixed once an exam session exists (until a new exam is started).
   const enrollmentEditable = state.phase === "idle" || state.phase === "ended";
   const enrolled = enrollment.enrolledEmail !== null;
   const lastEvent = state.events.length > 0 ? state.events[state.events.length - 1] : null;

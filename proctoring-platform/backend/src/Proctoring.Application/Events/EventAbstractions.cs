@@ -51,8 +51,7 @@ public abstract class StagedAudio : IAsyncDisposable
 }
 
 /// <summary>
-/// Hands accepted events to the processing pipeline. The current implementation is a local placeholder;
-/// the Redis Streams implementation (next phase) plugs in here without changing the upload API.
+/// Hands accepted events to the processing pipeline (Redis Streams, or a local directory for development).
 /// </summary>
 public interface IAudioEventQueue
 {
