@@ -9,8 +9,10 @@ export interface DetectorConfig {
   silenceMs: number; 
   preRollMs: number; 
   tailPadMs: number; 
-  maxEventMs: number; 
-  overlapMs: number; 
+  /** Longest clip before it is split into parts (overlapping by overlapMs). 0: no limit - one clip per stretch of
+   *  speech, however long, ended only by silenceMs of silence. */
+  maxEventMs: number;
+  overlapMs: number;
   bufferMs: number; 
 }
 
@@ -52,8 +54,14 @@ interface Candidate {
   maxProbability: number;
 }
 
+// Extra room in the rolling buffer for a speech candidate that is still being confirmed.
+const CANDIDATE_HEADROOM_MS = 5000;
+
 export class EventDetector {
   private readonly ring: Float32Array;
+  /** The clip being recorded, from its first sample (the pre-roll) on; grows as long as the speech lasts. */
+  private clip: Float32Array = new Float32Array(0);
+  private clipLength = 0;
   private total = 0; // samples received so far (never reset during the exam)
   private candidate: Candidate | null = null;
   private recording: Recording | null = null;
@@ -66,10 +74,14 @@ export class EventDetector {
     private readonly newId: () => string = () => crypto.randomUUID(),
   ) {
     if (cfg.endThreshold > cfg.startThreshold) throw new Error("endThreshold must not exceed startThreshold");
-    if (cfg.overlapMs >= cfg.maxEventMs) throw new Error("overlap must be shorter than the maximum event");
+    if (cfg.maxEventMs < 0) throw new Error("maxEventMs must be 0 (no limit) or positive");
+    if (cfg.maxEventMs > 0 && cfg.overlapMs >= cfg.maxEventMs) throw new Error("overlap must be shorter than the maximum event");
     if (cfg.tailPadMs > cfg.silenceMs) throw new Error("tailPad must not exceed the silence that ends an event");
     this.ms = (ms) => Math.round((ms / 1000) * cfg.sampleRate);
-    this.ring = new Float32Array(this.ms(Math.max(cfg.bufferMs, cfg.preRollMs) + cfg.maxEventMs + cfg.silenceMs + 1000));
+    // Only what precedes a clip lives here (pre-roll, the candidate, a split's overlap); a clip's own audio is copied
+    // into `clip` as it arrives, so its length is not bounded by this buffer.
+    this.ring = new Float32Array(this.ms(Math.max(cfg.bufferMs, cfg.preRollMs, cfg.overlapMs) + cfg.silenceMs
+      + CANDIDATE_HEADROOM_MS));
   }
 
   get state(): DetectorState {
@@ -95,7 +107,11 @@ export class EventDetector {
     const frameStart = this.total;
     this.write(frame);
     const frameEnd = this.total;
-    return this.recording ? this.whileRecording(frame, p, frameEnd) : this.whileIdle(frame, p, frameStart, frameEnd);
+    if (this.recording) {
+      this.append(frame);
+      return this.whileRecording(frame, p, frameEnd);
+    }
+    return this.whileIdle(frame, p, frameStart, frameEnd);
   }
 
   
@@ -127,6 +143,7 @@ export class EventDetector {
     this.recording = { groupId: this.newId(), partIndex: 0, clipStart, speechStart: confirmed.start, lastSpeechEnd: confirmed.lastSpeechEnd,
       speechSamples: confirmed.speech, maxProbability: confirmed.maxProbability, overlapSamples: 0 };
     this.candidate = null;
+    this.startClip(clipStart);
     return [{ type: "speech-start", groupId: this.recording.groupId, partIndex: 0, clipStartSample: clipStart, speechStartSample: confirmed.start }];
   }
 
@@ -141,13 +158,13 @@ export class EventDetector {
       
       return [this.finalize(Math.min(frameEnd, r.lastSpeechEnd + this.ms(this.cfg.tailPadMs)), true)];
     }
-    if (frameEnd - r.clipStart >= this.ms(this.cfg.maxEventMs)) {
-      
+    if (this.cfg.maxEventMs > 0 && frameEnd - r.clipStart >= this.ms(this.cfg.maxEventMs)) {
       const out = this.finalize(frameEnd, false);
       const overlap = this.ms(this.cfg.overlapMs);
       const next = frameEnd - overlap;
       this.recording = { groupId: r.groupId, partIndex: r.partIndex + 1, clipStart: next, speechStart: next,
         lastSpeechEnd: frameEnd, speechSamples: 0, maxProbability: 0, overlapSamples: overlap };
+      this.startClip(next);
       return [out, { type: "speech-start", groupId: r.groupId, partIndex: r.partIndex + 1, clipStartSample: next, speechStartSample: next }];
     }
     return [];
@@ -160,6 +177,9 @@ export class EventDetector {
     this.candidate = null;
     this.eventsEmitted++;
     const start = r.clipStart;
+    const samples = this.clip.slice(0, Math.max(0, Math.min(this.clipLength, end - start)));
+    this.clip = new Float32Array(0); // a long clip's buffer is released as soon as it is handed over
+    this.clipLength = 0;
     return {
       type: "event",
       event: {
@@ -170,7 +190,7 @@ export class EventDetector {
         endSample: end,
         speechStartSample: r.speechStart,
         speechEndSample: Math.min(end, r.lastSpeechEnd),
-        samples: this.read(start, end),
+        samples,
         maxProbability: round(r.maxProbability, 3),
         speechSeconds: round(r.speechSamples / this.cfg.sampleRate, 3),
         preEventSeconds: round((r.speechStart - start) / this.cfg.sampleRate, 3),
@@ -187,11 +207,28 @@ export class EventDetector {
   }
 
   private read(start: number, end: number): Float32Array {
-    
     const from = Math.max(start, this.total - this.ring.length);
     const out = new Float32Array(Math.max(0, end - from));
     for (let i = 0; i < out.length; i++) out[i] = this.ring[(from + i) % this.ring.length];
     return out;
+  }
+
+  /** Starts a clip at `start` with what the rolling buffer still holds from there up to now. */
+  private startClip(start: number): void {
+    const head = this.read(start, this.total);
+    this.clip = new Float32Array(Math.max(head.length * 2, this.ms(10_000)));
+    this.clip.set(head);
+    this.clipLength = head.length;
+  }
+
+  private append(frame: Float32Array): void {
+    if (this.clipLength + frame.length > this.clip.length) {
+      const grown = new Float32Array(Math.max(this.clip.length * 2, this.clipLength + frame.length));
+      grown.set(this.clip.subarray(0, this.clipLength));
+      this.clip = grown;
+    }
+    this.clip.set(frame, this.clipLength);
+    this.clipLength += frame.length;
   }
 
   private trackNoise(frame: Float32Array): void {

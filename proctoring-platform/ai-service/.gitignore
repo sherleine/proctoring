@@ -3,6 +3,7 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .venv/
+.venv-gpu/
 
 # Local settings and secrets (template: env.example)
 .env
@@ -18,3 +19,6 @@ voice_diagnostic.json
 
 # ONNX Runtime profiler output (written only when session profiling is switched on while debugging)
 onnxruntime_profile_*.json
+
+# Evaluation-only data, dependencies and run outputs (scripts/speaker_eval); large, never part of the service
+eval-data/

@@ -105,6 +105,9 @@ export function useExam(voiceEmail: string | null) {
   const refs = useRef({
     store: null as EventStore | null,
     queue: null as UploadQueue | null,
+    /** Settles when the local clip database has been opened (or failed to open); Start waits for it. */
+    storeReady: null as Promise<void> | null,
+    storeError: null as string | null,
     media: null as MediaStream | null, // microphone only (audio tracks) - the only stream the audio pipeline sees
     camera: null as MediaStream | null, // camera only (video tracks) - shown in the preview, never recorded
     pipeline: null as AudioPipeline | null,
@@ -188,13 +191,16 @@ export function useExam(voiceEmail: string | null) {
 
   useEffect(() => {
     let cancelled = false;
-    (async () => {
+    refs.current.storeReady = (async () => {
       try {
         const store = await EventStore.open();
-        if (cancelled) return;
+        if (cancelled) { store.close(); return; }
         refs.current.store = store;
-        await store.deleteOlderThan(Date.now() - config.localRetentionDays * 86_400_000);
         refs.current.queue = new UploadQueue(store, api, tokenFor, upsert);
+        refs.current.storeError = null;
+        // Housekeeping only: it reads every stored clip, so it must not hold up the exam.
+        void store.deleteOlderThan(Date.now() - config.localRetentionDays * 86_400_000)
+          .catch((err) => console.warn("Removing old local clips failed", err));
         const stored = loadStoredSession();
         if (stored) {
           refs.current.session = stored;
@@ -205,6 +211,7 @@ export function useExam(voiceEmail: string | null) {
           void refs.current.queue.kick(); // uploads interrupted by the reload
         }
       } catch (err) {
+        if (!refs.current.store) refs.current.storeError = (err as Error).message;
         addError((err as Error).message);
       }
     })();
@@ -370,7 +377,11 @@ export function useExam(voiceEmail: string | null) {
 
   const start = useCallback(async () => {
     const r = refs.current;
-    if (!r.store || !r.queue) return addError("Local storage is not available in this browser.");
+    if (!r.store || !r.queue) await r.storeReady; // still opening: wait instead of failing
+    if (!r.store || !r.queue) {
+      return addError(`Local storage is not available in this browser${r.storeError ? ` (${r.storeError})` : ""}. `
+        + "Close other tabs of this app, make sure it is not a private window, and reload the page.");
+    }
     if (!r.voiceEmail) return addError("Enroll your voice before starting the exam.");
     patch({ phase: "starting", errors: [], vad: "loading" });
     let devicesOpened = false;

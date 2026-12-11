@@ -33,7 +33,7 @@ class FakeDiarizer:
         self.speech_segments = None  # None: pyannote-derived speech = the voices' turns
         self.calls = 0
 
-    def diarize(self, samples):
+    def diarize(self, samples, min_exclusive_seconds=None):
         self.calls += 1
         speakers = [SpeakerInfo(label=f"SPEAKER_{i}", speech_seconds=self.voice_seconds,
                                 exclusive_seconds=self.voice_seconds, rms_dbfs=-20.0,
@@ -146,7 +146,7 @@ def test_each_exam_has_its_own_reference(app):
 
 
 @pytest.mark.parametrize("scene,status", [
-    (dict(speech=0.0), "insufficient_speech"),                     # no speech at all
+    (dict(speech=0.0), "no_speech"),                               # no speech at all
     (dict(speech=0.6), "insufficient_speech"),                     # too little speech to diarize
     (dict(speech=6.0, voice_seconds=1.0), "insufficient_speech"),  # below SPEAKER_MIN_SEGMENT_SECONDS
     (dict(speech=6.0, voice_seconds=4.0), "insufficient_speech"),  # enough to verify, not enough to enroll (5 s)
@@ -364,20 +364,21 @@ def _voice(similarity_to_a: float) -> np.ndarray:
 
 @pytest.mark.parametrize("similarity,voice_seconds,status,flagged", [
     (0.50, 6.0, "match", False),
-    (0.35, 6.0, "inconclusive", False),  # between different (0.3188) and same (0.4028)
+    (0.35, 6.0, "inconclusive", True),   # between different (0.3188) and same (0.4028): flagged
     (0.30, 6.0, "mismatch", True),       # clearly different, enough voice
     (0.30, 3.0, "mismatch", True),       # exactly the confident length
-    (0.318, 1.8, "inconclusive", False),  # reported false flags: short clips of the candidate's own voice
-    (0.220, 2.1, "inconclusive", False),
-    (0.05, 2.9, "inconclusive", False),   # short voice: never a mismatch, however low
+    (0.318, 1.8, "inconclusive", True),   # short voice: never a mismatch, but inconclusive is flagged too
+    (0.220, 2.1, "inconclusive", True),
+    (0.05, 2.9, "inconclusive", True),
     (0.50, 2.0, "match", False),          # ... but it can still match
 ])
-def test_three_zone_decision_and_short_voices_are_never_a_mismatch(app, similarity, voice_seconds, status, flagged):
+def test_three_zone_decision_and_every_inconclusive_is_flagged(app, similarity, voice_seconds, status, flagged):
     client, runtime = app
     enroll(client)
     runtime.scene(embedding=_voice(similarity), voice_seconds=voice_seconds)
     body = call(client).json()
     assert body["status"] == status and body["proctoringFlagged"] is flagged
+    assert body["proctoringFlagged"] is (status != "match")  # inconclusive is a violation like a mismatch
     assert body["valid"] is (status == "match") and body["verified"] is True
     assert body["mismatchThreshold"] == (0.3188 if voice_seconds >= 3.0 else None)
 
@@ -416,7 +417,7 @@ def test_replayed_session_a_short_clip_is_not_combined_with_a_merely_similar_voi
     e4 = _clip(client, runtime, O4, 1.5)
     # O3 . O4 = 0.36: below the same-voice threshold, so O4 is judged alone: too short to call a mismatch
     assert e4["status"] == "inconclusive" and e4["combinedClips"] == 0 and e4["mismatchThreshold"] is None
-    assert e4["valid"] is False and e4["proctoringFlagged"] is False
+    assert e4["valid"] is False and e4["proctoringFlagged"] is True  # not confirmed: a violation
 
 
 def test_another_persons_short_clip_never_borrows_the_candidates_match(app):
@@ -470,13 +471,14 @@ def test_more_than_one_voice_is_invalid_without_any_embedding(app, scene):
     assert runtime.speaker.calls == calls_before  # diarization alone decided
 
 
-@pytest.mark.parametrize("scene", [dict(speech=0.0), dict(speech=0.6), dict(speech=6.0, voice_seconds=1.0)])
-def test_no_or_too_little_speech_is_neither_a_match_nor_a_violation(app, scene):
+@pytest.mark.parametrize("scene,status", [(dict(speech=0.0), "no_speech"), (dict(speech=0.6), "insufficient_speech"),
+                                          (dict(speech=6.0, voice_seconds=1.0), "insufficient_speech")])
+def test_no_or_too_little_speech_is_neither_a_match_nor_a_violation(app, scene, status):
     client, runtime = app
     enroll(client)
     runtime.scene(**scene)
     body = call(client).json()
-    assert body["status"] == "insufficient_speech"
+    assert body["status"] == status
     assert body["valid"] is False and body["verified"] is False  # never treated as a successful match
     assert body["proctoringFlagged"] is False  # ... and not a violation by itself
     assert body["similarity"] is None and body["reason"]
@@ -491,6 +493,8 @@ def test_the_full_exam_sequence(app):
     runtime.scene(voices=2)
     assert call(client).json()["status"] == "multiple_speakers"
     runtime.scene(speech=0.0)
+    assert call(client).json()["status"] == "no_speech"
+    runtime.scene(speech=0.6)
     assert call(client).json()["status"] == "insufficient_speech"
     runtime.scene()
     assert call(client).json()["status"] == "match"
@@ -588,7 +592,7 @@ def test_when_silero_hears_no_speech_diarization_is_not_run_and_the_shadow_says_
     calls_before = runtime.diarizer.calls
     runtime.scene(speech=0.0)
     with caplog.at_level("DEBUG", logger="app.services.VoiceVerifyService"):
-        assert call(client).json()["status"] == "insufficient_speech"
+        assert call(client).json()["status"] == "no_speech"
     assert runtime.diarizer.calls == calls_before  # no extra inference for the shadow signal
     (record,) = _shadow_records(caplog)
     assert record.pyannoteAvailable is False and record.agree is None
@@ -620,15 +624,15 @@ TWO_VOICES = [A, A, A, A, B, B, B]  # one voice, then another: most non-overlapp
 ONE_VOICE = [A, np.array([0.9, 0.4359], dtype=np.float32)]  # pieces agree at 0.9 or 1.0
 
 
-def test_a_match_with_inconsistent_pieces_needs_review_and_is_never_valid(app):
+def test_a_match_with_inconsistent_pieces_is_inconclusive_and_flagged(app):
     # Replay of ses_01M8ZP9NFCZ9BD3BHK6YYF05TN event 5: background talk merged into the candidate's voice by
     # diarization (1 speaker), the mixture still matched (0.54) and was shown as Valid.
     client, runtime = app
     enroll(client)
     runtime.speaker.pieces = TWO_VOICES
     body = call(client).json()
-    assert body["status"] == "inconclusive" and body["valid"] is False and body["proctoringFlagged"] is False
-    assert body["voiceConsistency"] < 0.23 and "another voice may be mixed in" in body["reason"]
+    assert body["status"] == "inconclusive" and body["valid"] is False and body["proctoringFlagged"] is True
+    assert body["voiceConsistency"] < 0.19 and "another voice may be mixed in" in body["reason"]
     assert runtime.voice_reference_store.recent("EXAM_001", "candidate@example.com") == []  # not kept as the candidate
 
 
@@ -637,7 +641,7 @@ def test_a_consistent_single_voice_still_matches(app):
     enroll(client)
     runtime.speaker.pieces = ONE_VOICE
     body = call(client).json()
-    assert body["status"] == "match" and body["valid"] is True and body["voiceConsistency"] >= 0.23
+    assert body["status"] == "match" and body["valid"] is True and body["voiceConsistency"] >= 0.19
 
 
 def test_a_mismatch_stays_a_mismatch_whatever_the_consistency(app):
@@ -672,3 +676,175 @@ def test_too_little_voice_has_no_consistency_score(app):
     runtime.speaker.pieces = TWO_VOICES
     body = call(client).json()
     assert body["voiceConsistency"] is None and body["status"] == "match"
+
+
+# ------------------------------------------------------------------ speaker-model changes
+
+def test_a_reference_from_another_speaker_model_is_never_compared(app):
+    client, runtime = app
+    assert enroll(client).json()["status"] == "registered"
+    runtime.speaker.model_id = "eres2net-test"  # the deployed speaker model changed after enrollment
+    params = {"emailid": "candidate@example.com", "examid": "EXAM_001"}
+    assert client.get("/voice/enrollment", params=params).json() == {"enrolled": False}
+    body = call(client).json()
+    assert body["status"] == "not_enrolled" and body["enrolled"] is False and body["similarity"] is None
+    assert "different speaker model" in body["reason"]
+    assert stored(runtime).model_version == "campplus-test"  # verification never rewrites the reference
+
+    assert enroll(client).json()["status"] == "registered"  # enrolling again with the new model fixes it
+    assert client.get("/voice/enrollment", params=params).json() == {"enrolled": True}
+    assert call(client).json()["status"] == "match"
+
+
+def test_a_reference_without_a_recorded_model_is_still_used(app):
+    client, runtime = app
+    runtime.speaker.model_id = ""  # references written before model versions were recorded
+    assert enroll(client).json()["status"] == "registered"
+    runtime.speaker.model_id = "campplus-test"
+    assert call(client).json()["status"] == "match"
+
+
+def test_recent_clips_from_another_speaker_model_are_not_combined(app):
+    client, runtime = app
+    _enroll_clip(client, runtime, R, 8.0)
+    assert _clip(client, runtime, U2, 6.0)["status"] == "match"
+    store = runtime.voice_reference_store
+    assert len(store.recent("EXAM_001", "candidate@example.com", "campplus-test")) == 1
+    assert store.recent("EXAM_001", "candidate@example.com", "eres2net-test") == []
+
+
+# ------------------------------------------------------------------ mismatch needs real speech; second-voice check
+
+def test_diarized_voice_longer_than_the_speech_never_makes_a_short_clip_a_mismatch(app):
+    # 1.7 s of speech (Silero) but 3.4 s of diarized "voice": too little speech to rule the candidate out.
+    client, runtime = app
+    enroll(client)
+    runtime.scene(embedding=B, speech=1.7, voice_seconds=3.4)
+    body = call(client).json()
+    assert body["status"] == "inconclusive" and body["proctoringFlagged"] is True and body["mismatchThreshold"] is None
+    assert "1.7 s of voice" in body["reason"]
+
+
+def test_enough_speech_is_still_a_mismatch(app):
+    client, runtime = app
+    enroll(client)
+    runtime.scene(embedding=B, speech=4.0, voice_seconds=3.5)
+    assert call(client).json()["status"] == "mismatch"
+
+
+class FakeSecondVoice:
+    def __init__(self, voices=1, overlaps=(), fail=False):
+        self.voices, self.overlaps, self.fail, self.calls = voices, list(overlaps), fail, 0
+
+    def diarize(self, samples, min_exclusive_seconds=None):
+        self.calls += 1
+        if self.fail:
+            return None  # what SecondVoiceDetector returns when it fails on a clip
+        speakers = [SpeakerInfo(label=f"S{i + 1}", speech_seconds=2.0, exclusive_seconds=2.0, rms_dbfs=-20.0)
+                    for i in range(self.voices)]
+        return DiarizationResult(turns=[], overlaps=self.overlaps, speakers=speakers)
+
+
+@pytest.mark.parametrize("detector", [FakeSecondVoice(voices=2), FakeSecondVoice(voices=1, overlaps=[(1.0, 1.6)])])
+def test_a_second_voice_heard_by_the_second_check_turns_a_match_into_inconclusive(app, detector):
+    client, runtime = app
+    enroll(client)
+    runtime.second_voice = detector
+    body = call(client).json()
+    assert body["status"] == "inconclusive" and body["valid"] is False and body["proctoringFlagged"] is True
+    assert "second check heard more than one voice" in body["reason"] and detector.calls == 1
+    assert runtime.voice_reference_store.recent("EXAM_001", "candidate@example.com") == []  # not kept as the candidate
+
+
+def test_one_voice_or_a_failed_second_check_leaves_the_match(app):
+    client, runtime = app
+    enroll(client)
+    for detector in (FakeSecondVoice(voices=1), FakeSecondVoice(fail=True)):
+        runtime.second_voice = detector
+        body = call(client).json()
+        assert body["status"] == "match" and body["valid"] is True and detector.calls == 1
+
+
+def test_the_second_check_only_runs_before_a_match(app):
+    client, runtime = app
+    enroll(client)
+    runtime.second_voice = detector = FakeSecondVoice(voices=2)
+    runtime.scene(embedding=B)
+    assert call(client).json()["status"] == "mismatch"  # never softened: a mismatch stays a mismatch
+    runtime.scene(voices=2)
+    assert call(client).json()["status"] == "multiple_speakers"
+    assert detector.calls == 0
+
+
+# ------------------------------------------------------------------ enrollment ignores a phantom second speaker
+
+class PhantomDiarizer(FakeDiarizer):
+    """Reports a second speaker that only ever overlaps the first, unless asked to drop such phantoms."""
+
+    def __init__(self):
+        super().__init__()
+        self.asked = []
+
+    def diarize(self, samples, min_exclusive_seconds=None):
+        self.asked.append(min_exclusive_seconds)
+        result = super().diarize(samples)
+        if not min_exclusive_seconds:
+            result.speakers.append(SpeakerInfo(label="S2", speech_seconds=1.1, exclusive_seconds=0.0, rms_dbfs=-25.0))
+            result.overlaps = [(2.0, 3.1)]
+        return result
+
+
+def test_enrollment_ignores_a_phantom_second_speaker_but_exam_clips_do_not(app):
+    client, runtime = app
+    runtime.diarizer = PhantomDiarizer()
+    body = enroll(client).json()
+    assert body["status"] == "registered" and body["enrolled"] is True
+    assert runtime.diarizer.asked == [0.35]
+    body = call(client).json()  # an exam clip: a voice under the candidate's is never dropped
+    assert body["status"] == "multiple_speakers" and body["proctoringFlagged"] is True
+    assert runtime.diarizer.asked[-1] is None
+
+
+def test_enrollment_phantom_removal_can_be_disabled(app):
+    client, runtime = app
+    runtime.diarizer = PhantomDiarizer()
+    runtime.enrollment = EnrollmentConfig(min_voice_seconds=5.0, min_exclusive_seconds=0)
+    assert enroll(client).json()["status"] == "multiple_speakers"
+
+
+# ------------------------------------------------------------------ clips have no length limit
+
+def test_a_long_voice_is_judged_from_a_bounded_number_of_pieces():
+    from app.services.VoiceVerifyService import ConsistencyConfig, voice_consistency
+
+    class CountingSpeaker:
+        calls = 0
+
+        def embed(self, samples):
+            CountingSpeaker.calls += 1
+            return A
+
+    ten_minutes = np.zeros(16_000 * 600, dtype=np.float32)
+    assert voice_consistency(CountingSpeaker(), ten_minutes, ConsistencyConfig()) == 1.0
+    assert CountingSpeaker.calls == 40
+
+
+def test_short_voice_consistency_is_unchanged_by_the_piece_limit():
+    from app.services.VoiceVerifyService import ConsistencyConfig, voice_consistency
+
+    class Alternating:
+        n = 0
+
+        def embed(self, samples):
+            Alternating.n += 1
+            return A if Alternating.n % 2 else B
+
+    # 7 pieces (A B A B A B A), compared only when they do not overlap (1.5 s apart or more): 15 pairs, 9 of the same
+    # voice - median 1.0, exactly as before the piece limit existed.
+    six_seconds = np.zeros(16_000 * 6, dtype=np.float32)
+    assert voice_consistency(Alternating(), six_seconds, ConsistencyConfig()) == 1.0
+    Alternating.n = 0
+    two_voices = np.zeros(16_000 * 6, dtype=np.float32)
+    runtime_speaker = FakeSpeaker()
+    runtime_speaker.pieces = TWO_VOICES  # A A A A B B B: most non-overlapping pairs disagree
+    assert voice_consistency(runtime_speaker, two_voices, ConsistencyConfig()) == 0.0

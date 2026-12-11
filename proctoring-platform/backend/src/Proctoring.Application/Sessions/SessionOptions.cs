@@ -60,8 +60,11 @@ public sealed class RecordingPolicyOptions
 {
     [Range(0, 5)] public double PreEventSeconds { get; set; } = 2.5;
     [Range(0.3, 5)] public double SilenceSeconds { get; set; } = 1.5;
-    [Range(2, 30)] public double MaxEventSeconds { get; set; } = 10;
+    /// <summary>0: no limit - one clip per stretch of speech, however long (only the upload size bounds it).
+    /// Otherwise at least 2: longer speech is split into parts.</summary>
+    [Range(0, 86_400)] public double MaxEventSeconds { get; set; } = 0;
     [Range(0, 3)] public double SplitOverlapSeconds { get; set; } = 1;
     public bool UploadVideo { get; set; }
-    [Range(1024, 50_000_000)] public long MaxUploadBytes { get; set; } = 2_000_000;
+    /// <summary>Per clip. 16 kHz mono PCM16 is 32 000 bytes a second: 64 MiB holds about 35 minutes.</summary>
+    [Range(1024, 512L * 1024 * 1024)] public long MaxUploadBytes { get; set; } = 64L * 1024 * 1024;
 }

@@ -14,7 +14,7 @@ IDENTITY_NOTE = "Speakers are anonymous; nobody is identified."
 
 @dataclass(frozen=True)
 class ScoreScale:
-    same: float = 0.4028
+    same: float = 0.37
     different: float = 0.3188
     different_median: float = 0.1136  # median similarity of two different speakers (calibration data)
     # Short voices give noisy embeddings: the same person can score anywhere from ~0.2 to 0.4 against the enrolled

@@ -15,6 +15,6 @@ from fastapi import APIRouter  # noqa: E402  (after the environment settings abo
 from app.api.health import router as health_router  # noqa: E402
 from app.api.voice_verify import router as voice_verify_router  # noqa: E402
 
-router = APIRouter()
-router.include_router(health_router)
-router.include_router(voice_verify_router)
+api_router = APIRouter()
+api_router.include_router(health_router)
+api_router.include_router(voice_verify_router)

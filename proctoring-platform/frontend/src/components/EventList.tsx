@@ -14,25 +14,21 @@ const voiceLabel: Record<string, [string, string]> = {
   registered: ["Voice: registered as the enrolled voice", "neutral"],
   match: ["Voice: matches enrolled voice", "ok"],
   mismatch: ["Voice: does NOT match enrolled voice", "error"],
-  inconclusive: ["Voice: inconclusive", "neutral"],
+  inconclusive: ["Voice: inconclusive", "error"],
   multiple_speakers: ["Voice: more than one voice", "error"],
-  no_speech: ["Voice: no speech to verify", "neutral"],
-  insufficient_speech: ["Voice: not enough speech to verify", "neutral"],
+  no_speech: ["Voice: no speech detected", "neutral"],
+  insufficient_speech: ["Voice: too short to process", "neutral"],
   not_enrolled: ["Voice: no enrolled voice for this exam", "warn"],
 };
 
-/** Result of comparing this clip with the candidate's enrolled voice (POST /voice/verify). */
+/** Result of comparing this clip with the candidate's enrolled voice (POST /voice/verify): the heading only - the
+ *  reasoning (similarity, thresholds) is not shown to the candidate. */
 function VoiceBadge({ check }: { check?: VoiceCheck }) {
   if (!check) return null;
   if (check.state === "pending") return <div className="voice"><span className="badge busy">Voice: checking…</span></div>;
-  if (check.state === "error") return <div className="voice"><span className="badge warn">Voice: check failed</span> <span className="small">{check.reason}</span></div>;
+  if (check.state === "error") return <div className="voice"><span className="badge warn">Voice: check failed</span></div>;
   const [label, tone] = voiceLabel[check.status] ?? [`Voice: ${check.status}`, "neutral"];
-  return (
-    <div className="voice">
-      <span className={`badge ${tone}`}>{label}</span>{" "}
-      <span className="small">{check.reason}</span>
-    </div>
-  );
+  return <div className="voice"><span className={`badge ${tone}`}>{label}</span></div>;
 }
 
 function EventRow({ event, now, onRetry }: { event: LocalEvent; now: number; onRetry: (id: string) => void }) {

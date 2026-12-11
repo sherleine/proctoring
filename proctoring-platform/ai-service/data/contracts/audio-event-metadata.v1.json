@@ -82,7 +82,7 @@
     "durationSeconds": {
       "type": "number",
       "exclusiveMinimum": 0,
-      "maximum": 30
+      "description": "No upper limit: a clip lasts as long as the speech (bounded only by maxUploadBytes)."
     },
     "preEventSeconds": {
       "type": "number",

@@ -13,6 +13,12 @@ MODELS = [
                "3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx",
         "sha256": "98daf9bcf1c8abf3db374fec4c27a5eda7c58705bb3f180d057b085a72a88bb5",
     },
+    {
+        "name": "pyannote segmentation-3.0, ONNX export for sherpa-onnx (second-voice check) - MIT",
+        "path": "models/diarization/sherpa-onnx-pyannote-segmentation-3-0.onnx",
+        "url": "https://huggingface.co/csukuangfj/sherpa-onnx-pyannote-segmentation-3-0/resolve/main/model.onnx",
+        "sha256": "220ad67ca923bef2fa91f2390c786097bf305bceb5e261d4af67b38e938e1079",
+    },
 ]
 
 

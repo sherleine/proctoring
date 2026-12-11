@@ -7,10 +7,11 @@ import type { VoiceCheck } from "../storage/eventStore";
 import type { AnalysisResult } from "../types/contracts";
 
 // valid: only when the voice was positively matched to the enrolled voice and no other voices were found.
-// needs-review: the voice was compared but neither matched nor ruled out (inconclusive). Not a violation.
-// not-checked: the voice was not verified (too little speech, no enrollment, check failed or missing). Not a
-// violation, and never shown as Valid.
-export type Verdict = "invalid" | "valid" | "needs-review" | "not-checked" | "pending";
+// invalid: a violation - includes an inconclusive voice (not confirmed as the candidate: between the thresholds, too
+// short to rule out, or another voice may be mixed in).
+// too-short / no-speech: the clip had too little speech to process, or none. Not a violation, never Valid.
+// not-checked: the voice was not verified (no enrollment, check failed or missing). Not a violation, never Valid.
+export type Verdict = "invalid" | "valid" | "too-short" | "no-speech" | "not-checked" | "pending";
 
 export interface EventVerdict {
   verdict: Verdict;
@@ -41,13 +42,16 @@ export function summarize(result: AnalysisResult): ReviewSummary {
   return { valid: true, checked: true, reason: "No overlap or extra voices were detected." };
 }
 
-const VIOLATION_STATUSES: ReadonlySet<string> = new Set(["mismatch", "multiple_speakers"]);
+const VIOLATION_STATUSES: ReadonlySet<string> = new Set(["mismatch", "multiple_speakers", "inconclusive"]);
 
 function voiceViolation(check: VoiceCheck | undefined): string | null {
   if (check?.state !== "done") return null;
-  const flagged = check.proctoringFlagged ?? VIOLATION_STATUSES.has(check.status); // older checks lack the field
+  // By status as well: checks stored earlier have proctoringFlagged=false on inconclusive, or no field at all.
+  const flagged = check.proctoringFlagged === true || VIOLATION_STATUSES.has(check.status);
   if (!flagged) return null;
-  return check.status === "mismatch" ? "The voice does not match the enrolled voice." : "More than one voice was detected (voice check).";
+  if (check.status === "mismatch") return "The voice does not match the enrolled voice.";
+  if (check.status === "inconclusive") return "The voice could not be confirmed as the enrolled voice (inconclusive).";
+  return "More than one voice was detected (voice check).";
 }
 
 /** result: the completed analysis, or null while it has not arrived. */
@@ -61,16 +65,17 @@ export function eventVerdict(result: AnalysisResult | null, voiceCheck: VoiceChe
 
   if (voiceCheck?.state === "pending" || !analysis) return { verdict: "pending", reasons: ["Checks still running."] };
 
-  const voiceMatched = voiceCheck?.state === "done" && voiceCheck.status === "match";
-  const voiceInconclusive = voiceCheck?.state === "done" && voiceCheck.status === "inconclusive";
-  const voiceNotEnrolled = voiceCheck?.state === "done" && voiceCheck.status === "not_enrolled";
+  const status = voiceCheck?.state === "done" ? voiceCheck.status : null;
+  const voiceMatched = status === "match";
   const voiceNote = voiceMatched ? "The voice matches the enrolled voice."
-    : voiceInconclusive ? "The voice was not verified: it could not be confidently matched or ruled out."
-    : voiceNotEnrolled ? "The voice was not verified: no voice is enrolled for this exam."
-    : voiceCheck?.state === "done" ? "The voice could not be verified (not enough speech)."
+    : status === "no_speech" ? "No speech detected."
+    : status === "insufficient_speech" ? "Too short to process."
+    : status === "not_enrolled" ? "The voice was not verified: no voice is enrolled for this exam."
+    : status !== null ? "The voice could not be verified."
     : voiceCheck?.state === "error" ? "The voice check failed." : null;
   const reasons = [voiceNote ?? "The voice was not checked.", analysis.reason].filter((r): r is string => r !== null);
-  if (voiceInconclusive) return { verdict: "needs-review", reasons };
+  if (status === "no_speech") return { verdict: "no-speech", reasons };
+  if (status === "insufficient_speech") return { verdict: "too-short", reasons };
   // Valid only when the voice itself was verified; ruling out other voices alone is not enough.
   return { verdict: voiceMatched ? "valid" : "not-checked", reasons };
 }

@@ -76,12 +76,15 @@ class VoiceReferenceStore:
         oldest = time.time() - self.recent_window_seconds
         return [r for r in json.loads(raw) if r["at"] >= oldest] if raw else []
 
-    def recent(self, exam_id: str, email_id: str) -> list[tuple[np.ndarray, float]]:
+    def recent(self, exam_id: str, email_id: str, model_version: str | None = None) -> list[tuple[np.ndarray, float]]:
+        """Recent clip voices, newest first; with model_version, only those embedded by that same model."""
         return [(np.array(r["embedding"], dtype=np.float32), r["seconds"])
-                for r in reversed(self._recent_records(exam_id, email_id))]
+                for r in reversed(self._recent_records(exam_id, email_id))
+                if model_version is None or r.get("model") == model_version]
 
-    def add_recent(self, exam_id: str, email_id: str, embedding: np.ndarray, seconds: float) -> None:
+    def add_recent(self, exam_id: str, email_id: str, embedding: np.ndarray, seconds: float,
+                   model_version: str | None = None) -> None:
         records = self._recent_records(exam_id, email_id)
-        records.append({"embedding": _floats(embedding), "seconds": seconds, "at": time.time()})
+        records.append({"embedding": _floats(embedding), "seconds": seconds, "at": time.time(), "model": model_version})
         self.client.set(reference_key(exam_id, email_id, RECENT_KEY_PREFIX), json.dumps(records[-RECENT_MAX_CLIPS:]),
                         ex=self.recent_window_seconds)

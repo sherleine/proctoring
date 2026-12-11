@@ -133,7 +133,9 @@ public static class SettingsRegistration
             if (!Validator.TryValidateObject(options, new ValidationContext(options), results, validateAllProperties: true))
                 errors.AddRange(results.Select(r => $"{name}: {r.ErrorMessage}"));
         }
-        if (policy.SplitOverlapSeconds >= policy.MaxEventSeconds)
+        if (policy.MaxEventSeconds is > 0 and < 2)
+            errors.Add("RECORDING_MAX_EVENT_SECONDS must be 0 (no limit) or at least 2");
+        if (policy.MaxEventSeconds > 0 && policy.SplitOverlapSeconds >= policy.MaxEventSeconds)
             errors.Add("RECORDING_SPLIT_OVERLAP_SECONDS must be smaller than RECORDING_MAX_EVENT_SECONDS");
         if (!Directory.Exists(backend.ContractsSchemaDirectory))
             errors.Add($"CONTRACTS_SCHEMA_DIR does not exist: {backend.ContractsSchemaDirectory}");

@@ -1,0 +1,43 @@
+# Python 3.12, NVIDIA GPU (diarization runs on it; AI_DEVICE=auto picks it up). Same as requirements.txt except for
+# the PyTorch builds - keep the other pins in step with it. One command:
+#   python -m pip install -r requirements-gpu.txt
+# Needs an NVIDIA driver for CUDA 13.0 or newer (nvidia-smi shows it); the CUDA runtime ships inside the wheels.
+# The speaker model file is not a Python package: run `python scripts/fetch_models.py` once.
+
+# PyTorch CUDA 13.0 builds come from PyTorch's own index (about 2.5 GB). 2.14.1 is the newest torch with a CUDA build
+# (requirements.txt uses 2.15.0+cpu); torchcodec 0.16 is the release that matches torch 2.14.
+--extra-index-url https://download.pytorch.org/whl/cu130
+torch==2.14.1+cu130
+torchaudio==2.11.0+cu130
+torchcodec==0.16.0+cu130
+
+# Models
+silero-vad==6.2.3
+# Speaker embeddings (CAM++ ONNX, Apache-2.0); the model file itself is fetched by scripts/fetch_models.py
+sherpa-onnx==2.0.3
+# Speaker turns + overlap (custom pyannote 3.1 config: MIT segmentation + Apache-2.0 WeSpeaker embedding).
+# Telemetry is forced off in app/__init__.py (PYANNOTE_METRICS_ENABLED=false).
+pyannote.audio==4.1.1
+# pyannote runs its WeSpeaker embedding (hbredin/wespeaker-voxceleb-resnet34-LM) through ONNX Runtime - the GPU build, so it runs on CUDA too
+onnxruntime-gpu==1.32.0
+
+# Audio
+numpy==2.5.5
+soundfile==0.14.0
+
+# Redis + contracts
+redis==8.1.0
+jsonschema[format]==4.26.0
+# imported directly by app/schemas/ContractSchema.py (schema registry)
+referencing==0.37.0
+pydantic==2.14.4
+pydantic-settings==2.16.3
+
+# HTTP API (python-multipart: the form/file upload of POST /voice/verify)
+fastapi==0.165.0
+uvicorn==0.54.0
+python-multipart==0.0.32
+
+# Tests (httpx is needed by FastAPI's TestClient)
+httpx==0.28.1
+pytest==9.2.0

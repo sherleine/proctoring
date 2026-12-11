@@ -85,3 +85,49 @@ describe("no source file records, samples or uploads the camera", () => {
     expect(microphones.length + camera.length).toBe(calls.length);
   });
 });
+
+describe("one clip per stretch of speech, however long (maxEventMs 0 = no limit)", () => {
+  const unlimited = { ...cfg, maxEventMs: 0 };
+
+  it("three minutes of continuous speech is one clip, not split into parts", () => {
+    const d = new EventDetector(unlimited);
+    const events = [...feed(d, 2, 0, 0.001), ...feed(d, 180, 0.9, 0.3), ...feed(d, 4, 0, 0.001)];
+    expect(events).toHaveLength(1);
+    const e = events[0];
+    expect(e.partIndex).toBe(0);
+    expect(e.isFinal).toBe(true);
+    expect(e.samples.length).toBe(e.endSample - e.startSample);
+    expect(e.samples.length / SR).toBeGreaterThan(180);
+    expect(e.speechSeconds).toBeGreaterThan(179);
+  });
+
+  it("the clip holds the real audio from start to end (nothing overwritten)", () => {
+    const d = new EventDetector(unlimited);
+    feed(d, 3, 0, 0.001);
+    const events: DetectedEvent[] = [];
+    let n = 0;
+    for (let i = 0; i < Math.round((60 * SR) / FRAME); i++) {
+      const frame = new Float32Array(FRAME).fill(((n++ % 1000) + 1) / 2000); // a recognisable ramp per frame
+      for (const out of d.push(frame, 0.9)) if (out.type === "event") events.push(out.event);
+    }
+    events.push(...feed(d, 4, 0, 0));
+    expect(events).toHaveLength(1);
+    const { samples, speechStartSample, startSample } = events[0];
+    const lastLoud = (n - 1) % 1000;
+    const speechEndIndex = speechStartSample - startSample + n * FRAME - 1;
+    expect(samples[speechEndIndex]).toBeCloseTo((lastLoud + 1) / 2000, 5); // the very last speech frame survived
+  });
+
+  it("silence still ends a clip, and the next speech starts a new one", () => {
+    const d = new EventDetector(unlimited);
+    const events = [...feed(d, 40, 0.9, 0.3), ...feed(d, 3, 0, 0.001), ...feed(d, 25, 0.9, 0.3), ...feed(d, 3, 0, 0.001)];
+    expect(events.map((e) => e.partIndex)).toEqual([0, 0]);
+    expect(events[0].groupId).not.toBe(events[1].groupId);
+  });
+
+  it("a positive maxEventMs still splits into parts (enrollment keeps its 30 s)", () => {
+    const d = new EventDetector(cfg);
+    const events = [...feed(d, 1, 0, 0.001), ...feed(d, 45, 0.9, 0.3), ...feed(d, 4, 0, 0.001)];
+    expect(events.map((e) => e.partIndex)).toEqual([0, 1]);
+  });
+});

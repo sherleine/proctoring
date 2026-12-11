@@ -15,6 +15,8 @@ sherpa-onnx==2.0.3
 # Speaker turns + overlap (custom pyannote 3.1 config: MIT segmentation + Apache-2.0 WeSpeaker embedding).
 # Telemetry is forced off in app/__init__.py (PYANNOTE_METRICS_ENABLED=false).
 pyannote.audio==4.1.1
+# pyannote runs its WeSpeaker embedding (hbredin/wespeaker-voxceleb-resnet34-LM) through ONNX Runtime
+onnxruntime==1.32.0
 
 # Audio
 numpy==2.5.5

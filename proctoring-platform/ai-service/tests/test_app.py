@@ -96,14 +96,17 @@ def test_contract_schemas_are_found_from_the_module_location():
 
 
 def test_runtime_builds_every_model_and_client_once():
-    import main
     from app.clients.audio_store_client import AudioStore
     from app.clients.redis_client import get_redis_streams
+    from app.config import get_settings
     from app.core.diarization import DiarizationModel
+    from app.core.second_voice import SecondVoiceDetector
     from app.core.speaker_embedding import SpeakerEmbeddingModel
     from app.core.vad import VadModel
+    from app.runtime import Runtime
 
-    runtime = main.Runtime(main.get_settings())  # builds the objects; weights load only in runtime.start()
+    runtime = Runtime(get_settings())  # builds the objects; weights load only in runtime.start()
+    assert isinstance(runtime.second_voice, SecondVoiceDetector) and not runtime.second_voice.loaded
     assert isinstance(runtime.vad, VadModel) and not runtime.vad.loaded
     assert isinstance(runtime.speaker, SpeakerEmbeddingModel) and isinstance(runtime.diarizer, DiarizationModel)
     assert isinstance(runtime.store, AudioStore)
@@ -111,5 +114,28 @@ def test_runtime_builds_every_model_and_client_once():
     assert runtime.voice_reference_store.client is runtime.streams.client
     assert runtime.voice_reference_store.ttl_seconds == 86400  # fixed per-exam TTL (24 h default)
     assert runtime.enrollment.min_voice_seconds == 12.0 and runtime.enrollment.max_clipped_ratio == 0.01
-    assert runtime.consistency.min_median == 0.23
+    assert runtime.consistency.min_median == 0.19
     assert runtime.pipeline.vad is runtime.vad and runtime.pipeline.diarizer is runtime.diarizer
+
+
+SHARED_CONTRACTS = SERVICE_ROOT.parent / "docs" / "contracts" / "schemas"
+
+
+@pytest.mark.skipif(not SHARED_CONTRACTS.is_dir(), reason="shared contracts folder not present (service copied alone)")
+def test_contract_copies_match_the_shared_schemas():
+    # The service validates messages against its own copy (data/contracts). A stale copy rejected a 33 s clip as
+    # "greater than the maximum of 30" after the shared schema had dropped that limit.
+    from app.schemas.ContractSchema import CONTRACTS_DIR
+
+    stale = [p.name for p in CONTRACTS_DIR.glob("*.json")
+             if (SHARED_CONTRACTS / p.name).read_bytes() != p.read_bytes()]
+    assert stale == [], f"copy docs/contracts/schemas/{stale} into ai-service/data/contracts"
+
+
+def test_clips_have_no_length_limit_in_the_contract():
+    from app.schemas.ContractSchema import CONTRACTS_DIR
+    import json
+
+    duration = json.loads((CONTRACTS_DIR / "audio-event-metadata.v1.json").read_text(encoding="utf-8"))[
+        "properties"]["durationSeconds"]
+    assert "maximum" not in duration and duration["exclusiveMinimum"] == 0

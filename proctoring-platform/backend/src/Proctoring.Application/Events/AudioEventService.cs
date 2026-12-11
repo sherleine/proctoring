@@ -224,12 +224,12 @@ public sealed class AudioEventService(
         var errors = new Dictionary<string, string[]>();
         void Add(string key, string message) => errors[key] = [message];
         var tolerance = _options.DurationToleranceSeconds;
-        var maxSeconds = policy.Value.MaxEventSeconds + 1;
+        var maxEvent = policy.Value.MaxEventSeconds; // 0: no limit (the upload size still bounds a clip)
 
         if (wav.DurationSeconds < _options.MinDurationSeconds)
             Add("audio", $"The audio is too short ({wav.DurationSeconds:0.000} s; minimum {_options.MinDurationSeconds} s)");
-        if (wav.DurationSeconds > maxSeconds)
-            Add("audio", $"The audio is too long ({wav.DurationSeconds:0.00} s; maximum {maxSeconds} s)");
+        if (maxEvent > 0 && wav.DurationSeconds > maxEvent + 1)
+            Add("audio", $"The audio is too long ({wav.DurationSeconds:0.00} s; maximum {maxEvent + 1} s)");
         if (Math.Abs(wav.DurationSeconds - m.DurationSeconds) > tolerance)
             Add("durationSeconds", $"durationSeconds ({m.DurationSeconds}) differs from the audio ({wav.DurationSeconds:0.000} s) by more than {tolerance} s");
         if (m.Audio.SizeBytes != audio.SizeBytes)

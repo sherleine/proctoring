@@ -34,7 +34,7 @@ class FakeDiarizer:
     def __init__(self, voices):
         self.voices = voices
 
-    def diarize(self, samples):
+    def diarize(self, samples, min_exclusive_seconds=None):
         spans = [(0.5, 4.5), (5.0, 8.5)][:self.voices] if self.voices > 1 else [(0.5, 8.5)]
         speakers = [SpeakerInfo(label=f"S{i + 1}", speech_seconds=e - s, exclusive_seconds=e - s, rms_dbfs=-20.0,
                                 exclusive=[(s, e)]) for i, (s, e) in enumerate(spans)]
@@ -92,9 +92,10 @@ def test_full_pipeline_runs_without_transcription_or_ai_review(no_network, voice
 
 
 def test_service_startup_loads_no_whisper_model_and_holds_no_llm_client():
-    import main
+    from app.config import get_settings
+    from app.runtime import Runtime
 
-    runtime = main.Runtime(main.get_settings())  # builds every model object (without loading weights)
+    runtime = Runtime(get_settings())  # builds every model object (without loading weights)
     assert not hasattr(runtime, "transcriber") and not hasattr(runtime, "llm")
     assert not hasattr(runtime.pipeline, "transcriber") and not hasattr(runtime.pipeline, "llm")
     assert {"faster_whisper", "ctranslate2"}.isdisjoint(sys.modules)

@@ -12,16 +12,18 @@ class VoiceVerifyResponse(BaseModel):
                                        "request (enrollment: true only once it was stored)")
     valid: bool = Field(description="True only when the candidate's voice was positively verified (status match)")
     verified: bool = Field(description="True when the voice was actually compared with the registered reference")
-    status: Literal["registered", "match", "mismatch", "inconclusive", "multiple_speakers", "insufficient_speech",
-                    "unusable_audio", "not_enrolled"] = Field(
+    status: Literal["registered", "match", "mismatch", "inconclusive", "multiple_speakers", "no_speech",
+                    "insufficient_speech", "unusable_audio", "not_enrolled"] = Field(
         description="registered (/voice/enroll: this voice is now the exam's reference); match / mismatch / "
-                    "inconclusive (compared; inconclusive = between the two thresholds, not a violation); "
+                    "inconclusive (compared; not confirmed as the candidate - between the thresholds, too short to "
+                    "rule out, or another voice may be mixed in - a violation); no_speech (silence: nothing compared or "
+                    "stored, not a violation); "
                     "multiple_speakers (not compared or stored; a violation during verification); insufficient_speech "
-                    "(nothing to compare or store - not a match, and not a violation by itself); unusable_audio "
+                    "(too short to process: nothing compared or stored - not a violation); unusable_audio "
                     "(/voice/enroll: distorted audio or no valid embedding, nothing stored); not_enrolled "
                     "(/voice/verify: no reference for this exam and email, nothing compared or stored)")
-    proctoringFlagged: bool = Field(description="True for a proctoring violation: mismatch or multiple_speakers "
-                                                "against a registered reference")
+    proctoringFlagged: bool = Field(description="True for a proctoring violation: mismatch, inconclusive or "
+                                                "multiple_speakers against a registered reference")
     description: str = Field(description="Predefined description of the status (fixed text per status, no model)")
     reason: str = Field(description="Detailed explanation for this recording (durations, voices, similarity)")
     distinctVoices: int | None = Field(None, description="Voices found by diarization (null: too little speech to diarize)")

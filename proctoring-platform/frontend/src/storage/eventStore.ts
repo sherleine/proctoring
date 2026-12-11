@@ -38,7 +38,7 @@ export type VoiceCheck =
       /** Absent on checks stored before the field existed. */ proctoringFlagged?: boolean }
   | { state: "error"; reason: string };
 
-/** "no_speech" only appears on checks stored before it was merged into "insufficient_speech". */
+/** "no_speech": silence. "insufficient_speech": some speech, but too short to process. */
 export type VoiceStatus = "registered" | "match" | "mismatch" | "inconclusive" | "multiple_speakers" | "insufficient_speech"
   | "unusable_audio" | "not_enrolled" | "no_speech";
 
@@ -74,6 +74,7 @@ export class EventStore {
         }
       };
       request.onsuccess = () => resolve(new EventStore(request.result));
+      request.onblocked = () => reject(new Error("Local storage (IndexedDB) is held by another open tab of this app - close it and reload."));
       request.onerror = () => reject(new Error(`Local storage (IndexedDB) unavailable: ${request.error?.message}`));
     });
   }

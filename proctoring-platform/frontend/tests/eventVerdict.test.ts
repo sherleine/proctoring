@@ -32,9 +32,16 @@ describe("eventVerdict", () => {
     expect(v.reasons).toHaveLength(2);
   });
 
-  it("too little speech for either check is 'Not checked', never Valid (events 2 and 5)", () => {
+  it("too little speech for either check is 'Too short to process', never Valid nor Invalid (events 2 and 5)", () => {
     const v = eventVerdict(result({ diarized: false }), voice("insufficient_speech", false))!;
-    expect(v.verdict).toBe("not-checked");
+    expect(v.verdict).toBe("too-short");
+    expect(v.reasons[0]).toBe("Too short to process.");
+  });
+
+  it("silence is 'No speech detected', never Valid nor Invalid", () => {
+    const v = eventVerdict(result({ diarized: false }), voice("no_speech", false))!;
+    expect(v.verdict).toBe("no-speech");
+    expect(v.reasons[0]).toBe("No speech detected.");
   });
 
   it("the enrolled voice alone is Valid", () => {
@@ -43,11 +50,16 @@ describe("eventVerdict", () => {
     expect(v.reasons[0]).toBe("The voice matches the enrolled voice.");
   });
 
-  it("an inconclusive voice is never Valid: it needs review, and is not a violation (another person's 1.5 s clip)", () => {
-    const v = eventVerdict(result(), voice("inconclusive", false))!;
-    expect(v.verdict).toBe("needs-review");
-    expect(v.reasons[0]).toBe("The voice was not verified: it could not be confidently matched or ruled out.");
-    expect(eventVerdict(result({ flags: ["MULTIPLE_SPEAKERS_DETECTED"] }), voice("inconclusive", false))!.verdict).toBe("invalid");
+  it("an inconclusive voice is Invalid (another person's short clip, or a second voice mixed in)", () => {
+    const v = eventVerdict(result(), voice("inconclusive", true))!;
+    expect(v.verdict).toBe("invalid");
+    expect(v.reasons).toEqual(["The voice could not be confirmed as the enrolled voice (inconclusive)."]);
+    expect(eventVerdict(null, voice("inconclusive", true))!.verdict).toBe("invalid"); // before the analysis arrives
+  });
+
+  it("inconclusive checks stored before it was flagged are Invalid too", () => {
+    expect(eventVerdict(result(), voice("inconclusive", false))!.verdict).toBe("invalid");
+    expect(eventVerdict(result(), voice("inconclusive"))!.verdict).toBe("invalid");
   });
 
   it("no enrolled voice for this exam: the voice is not verified, and that alone is not a violation", () => {
@@ -60,10 +72,15 @@ describe("eventVerdict", () => {
     expect(eventVerdict(null, voice("mismatch", true))!.verdict).toBe("invalid");
   });
 
-  it("not enough speech to verify the voice is never Valid, even when no other voices were found", () => {
+  it("too short to verify the voice is never Valid, even when no other voices were found", () => {
     const v = eventVerdict(result(), voice("insufficient_speech", false))!;
-    expect(v.verdict).toBe("not-checked");
-    expect(v.reasons[0]).toBe("The voice could not be verified (not enough speech).");
+    expect(v.verdict).toBe("too-short");
+    expect(v.reasons[0]).toBe("Too short to process.");
+  });
+
+  it("other voices still make a too-short clip Invalid", () => {
+    const flagged = result({ flags: ["OVERLAPPING_SPEECH_DETECTED"] });
+    expect(eventVerdict(flagged, voice("insufficient_speech", false))!.verdict).toBe("invalid");
   });
 
   it("a failed voice check is never Valid", () => {

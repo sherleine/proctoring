@@ -1,0 +1,1228 @@
+[
+ {
+  "model": "campplus-vox-en",
+  "dim": 512,
+  "loadSeconds": 1.6,
+  "peakMemoryMB": 0.0,
+  "realTimeFactor": 0.0233,
+  "latencyMsMedian": {
+   "1.5": 39.4,
+   "2.0": 49.1,
+   "3.0": 66.5,
+   "5.0": 105.7,
+   "8.0": 165.6
+  },
+  "embeddingFailures": 0,
+  "eer": 0.0247,
+  "eerSameGender": 0.0331,
+  "eerByDuration": {
+   "1.5": 0.0407,
+   "2.0": 0.0267,
+   "3.0": 0.0169,
+   "5.0": 0.0084,
+   "8.0": 0.0071
+  },
+  "eerByCondition": {
+   "clean": 0.0056,
+   "noise_snr10": 0.009,
+   "noise_snr5": 0.019,
+   "narrowband": 0.0383
+  },
+  "eerShortNoisy": 0.0197,
+  "thresholds": {
+   "same": 0.3867,
+   "different": 0.381,
+   "calibration": "same: FAR 1% (all durations); different: FRR 1% (>= 3 s)"
+  },
+  "outcomes": {
+   "genuine": {
+    "match": 0.9539,
+    "inconclusive": 0.0393,
+    "mismatch": 0.0067
+   },
+   "impostor": {
+    "match": 0.0082,
+    "inconclusive": 0.3992,
+    "mismatch": 0.5927
+   },
+   "FAR": 0.0082,
+   "FRR": 0.0067,
+   "genuineInconclusive": 0.0393,
+   "impostorInconclusive": 0.3992,
+   "nGenuine": 3560,
+   "nImpostor": 67640
+  },
+  "outcomesByDuration": {
+   "1.5": {
+    "genuine": {
+     "match": 0.875,
+     "inconclusive": 0.125,
+     "mismatch": 0.0
+    },
+    "impostor": {
+     "match": 0.004,
+     "inconclusive": 0.996,
+     "mismatch": 0.0
+    },
+    "FAR": 0.004,
+    "FRR": 0.0,
+    "genuineInconclusive": 0.125,
+    "impostorInconclusive": 0.996,
+    "nGenuine": 712,
+    "nImpostor": 13528
+   },
+   "2.0": {
+    "genuine": {
+     "match": 0.9312,
+     "inconclusive": 0.0688,
+     "mismatch": 0.0
+    },
+    "impostor": {
+     "match": 0.0043,
+     "inconclusive": 0.9957,
+     "mismatch": 0.0
+    },
+    "FAR": 0.0043,
+    "FRR": 0.0,
+    "genuineInconclusive": 0.0688,
+    "impostorInconclusive": 0.9957,
+    "nGenuine": 712,
+    "nImpostor": 13528
+   },
+   "3.0": {
+    "genuine": {
+     "match": 0.9761,
+     "inconclusive": 0.0028,
+     "mismatch": 0.0211
+    },
+    "impostor": {
+     "match": 0.0078,
+     "inconclusive": 0.0009,
+     "mismatch": 0.9913
+    },
+    "FAR": 0.0078,
+    "FRR": 0.0211,
+    "genuineInconclusive": 0.0028,
+    "impostorInconclusive": 0.0009,
+    "nGenuine": 712,
+    "nImpostor": 13528
+   },
+   "5.0": {
+    "genuine": {
+     "match": 0.9916,
+     "inconclusive": 0.0,
+     "mismatch": 0.0084
+    },
+    "impostor": {
+     "match": 0.0116,
+     "inconclusive": 0.0021,
+     "mismatch": 0.9863
+    },
+    "FAR": 0.0116,
+    "FRR": 0.0084,
+    "genuineInconclusive": 0.0,
+    "impostorInconclusive": 0.0021,
+    "nGenuine": 712,
+    "nImpostor": 13528
+   },
+   "8.0": {
+    "genuine": {
+     "match": 0.9958,
+     "inconclusive": 0.0,
+     "mismatch": 0.0042
+    },
+    "impostor": {
+     "match": 0.0131,
+     "inconclusive": 0.0012,
+     "mismatch": 0.9857
+    },
+    "FAR": 0.0131,
+    "FRR": 0.0042,
+    "genuineInconclusive": 0.0,
+    "impostorInconclusive": 0.0012,
+    "nGenuine": 712,
+    "nImpostor": 13528
+   }
+  },
+  "genuineScores": {
+   "n": 3560,
+   "mean": 0.6627,
+   "std": 0.1479,
+   "p1": 0.2543,
+   "p5": 0.3961,
+   "p25": 0.5694,
+   "p50": 0.6791,
+   "p75": 0.7803,
+   "p95": 0.8661,
+   "p99": 0.8962
+  },
+  "impostorScores": {
+   "n": 67640,
+   "mean": 0.1022,
+   "std": 0.1075,
+   "p1": -0.1357,
+   "p5": -0.0658,
+   "p25": 0.0295,
+   "p50": 0.0961,
+   "p75": 0.169,
+   "p95": 0.2899,
+   "p99": 0.3774
+  },
+  "mixtures": {
+   "sir0dB": {
+    "n": 80,
+    "targetScoreMedian": 0.48,
+    "otherScoreMedian": 0.4542,
+    "matchesCandidate": 0.675,
+    "matchesOtherVoice": 0.6375
+   },
+   "sir6dB": {
+    "n": 80,
+    "targetScoreMedian": 0.6557,
+    "otherScoreMedian": 0.267,
+    "matchesCandidate": 0.9375,
+    "matchesOtherVoice": 0.25
+   }
+  },
+  "outcomesDeployedThresholds": {
+   "genuine": {
+    "match": 0.9458,
+    "inconclusive": 0.052,
+    "mismatch": 0.0022
+   },
+   "impostor": {
+    "match": 0.0055,
+    "inconclusive": 0.4184,
+    "mismatch": 0.5762
+   },
+   "FAR": 0.0055,
+   "FRR": 0.0022,
+   "genuineInconclusive": 0.052,
+   "impostorInconclusive": 0.4184,
+   "nGenuine": 3560,
+   "nImpostor": 67640
+  },
+  "outcomesDeployedByDuration": {
+   "1.5": {
+    "genuine": {
+     "match": 0.8567,
+     "inconclusive": 0.1433,
+     "mismatch": 0.0
+    },
+    "impostor": {
+     "match": 0.0021,
+     "inconclusive": 0.9979,
+     "mismatch": 0.0
+    },
+    "FAR": 0.0021,
+    "FRR": 0.0,
+    "genuineInconclusive": 0.1433,
+    "impostorInconclusive": 0.9979,
+    "nGenuine": 712,
+    "nImpostor": 13528
+   },
+   "2.0": {
+    "genuine": {
+     "match": 0.9143,
+     "inconclusive": 0.0857,
+     "mismatch": 0.0
+    },
+    "impostor": {
+     "match": 0.0027,
+     "inconclusive": 0.9973,
+     "mismatch": 0.0
+    },
+    "FAR": 0.0027,
+    "FRR": 0.0,
+    "genuineInconclusive": 0.0857,
+    "impostorInconclusive": 0.9973,
+    "nGenuine": 712,
+    "nImpostor": 13528
+   },
+   "3.0": {
+    "genuine": {
+     "match": 0.9733,
+     "inconclusive": 0.0183,
+     "mismatch": 0.0084
+    },
+    "impostor": {
+     "match": 0.005,
+     "inconclusive": 0.0287,
+     "mismatch": 0.9663
+    },
+    "FAR": 0.005,
+    "FRR": 0.0084,
+    "genuineInconclusive": 0.0183,
+    "impostorInconclusive": 0.0287,
+    "nGenuine": 712,
+    "nImpostor": 13528
+   },
+   "5.0": {
+    "genuine": {
+     "match": 0.9902,
+     "inconclusive": 0.0084,
+     "mismatch": 0.0014
+    },
+    "impostor": {
+     "match": 0.008,
+     "inconclusive": 0.0327,
+     "mismatch": 0.9593
+    },
+    "FAR": 0.008,
+    "FRR": 0.0014,
+    "genuineInconclusive": 0.0084,
+    "impostorInconclusive": 0.0327,
+    "nGenuine": 712,
+    "nImpostor": 13528
+   },
+   "8.0": {
+    "genuine": {
+     "match": 0.9944,
+     "inconclusive": 0.0042,
+     "mismatch": 0.0014
+    },
+    "impostor": {
+     "match": 0.0095,
+     "inconclusive": 0.0353,
+     "mismatch": 0.9552
+    },
+    "FAR": 0.0095,
+    "FRR": 0.0014,
+    "genuineInconclusive": 0.0042,
+    "impostorInconclusive": 0.0353,
+    "nGenuine": 712,
+    "nImpostor": 13528
+   }
+  }
+ },
+ {
+  "model": "eres2net-vox-en",
+  "dim": 192,
+  "loadSeconds": 1.1,
+  "peakMemoryMB": 597.0,
+  "realTimeFactor": 0.0452,
+  "latencyMsMedian": {
+   "1.5": 53.6,
+   "2.0": 72.5,
+   "3.0": 113.0,
+   "5.0": 214.0,
+   "8.0": 385.4
+  },
+  "embeddingFailures": 0,
+  "eer": 0.0183,
+  "eerSameGender": 0.0239,
+  "eerByDuration": {
+   "1.5": 0.0351,
+   "2.0": 0.0184,
+   "3.0": 0.0072,
+   "5.0": 0.0084,
+   "8.0": 0.0038
+  },
+  "eerByCondition": {
+   "clean": 0.0056,
+   "noise_snr10": 0.0101,
+   "noise_snr5": 0.0135,
+   "narrowband": 0.029
+  },
+  "eerShortNoisy": 0.0281,
+  "thresholds": {
+   "same": 0.3766,
+   "different": 0.3411,
+   "calibration": "same: FAR 1% (all durations); different: FRR 1% (>= 3 s)"
+  },
+  "outcomes": {
+   "genuine": {
+    "match": 0.9584,
+    "inconclusive": 0.0396,
+    "mismatch": 0.002
+   },
+   "impostor": {
+    "match": 0.0048,
+    "inconclusive": 0.4033,
+    "mismatch": 0.592
+   },
+   "FAR": 0.0048,
+   "FRR": 0.002,
+   "genuineInconclusive": 0.0396,
+   "impostorInconclusive": 0.4033,
+   "nGenuine": 3560,
+   "nImpostor": 67640
+  },
+  "outcomesByDuration": {
+   "1.5": {
+    "genuine": {
+     "match": 0.889,
+     "inconclusive": 0.111,
+     "mismatch": 0.0
+    },
+    "impostor": {
+     "match": 0.003,
+     "inconclusive": 0.997,
+     "mismatch": 0.0
+    },
+    "FAR": 0.003,
+    "FRR": 0.0,
+    "genuineInconclusive": 0.111,
+    "impostorInconclusive": 0.997,
+    "nGenuine": 712,
+    "nImpostor": 13528
+   },
+   "2.0": {
+    "genuine": {
+     "match": 0.9298,
+     "inconclusive": 0.0702,
+     "mismatch": 0.0
+    },
+    "impostor": {
+     "match": 0.0032,
+     "inconclusive": 0.9968,
+     "mismatch": 0.0
+    },
+    "FAR": 0.0032,
+    "FRR": 0.0,
+    "genuineInconclusive": 0.0702,
+    "impostorInconclusive": 0.9968,
+    "nGenuine": 712,
+    "nImpostor": 13528
+   },
+   "3.0": {
+    "genuine": {
+     "match": 0.986,
+     "inconclusive": 0.0098,
+     "mismatch": 0.0042
+    },
+    "impostor": {
+     "match": 0.0044,
+     "inconclusive": 0.0057,
+     "mismatch": 0.9899
+    },
+    "FAR": 0.0044,
+    "FRR": 0.0042,
+    "genuineInconclusive": 0.0098,
+    "impostorInconclusive": 0.0057,
+    "nGenuine": 712,
+    "nImpostor": 13528
+   },
+   "5.0": {
+    "genuine": {
+     "match": 0.9902,
+     "inconclusive": 0.0056,
+     "mismatch": 0.0042
+    },
+    "impostor": {
+     "match": 0.0065,
+     "inconclusive": 0.0081,
+     "mismatch": 0.9854
+    },
+    "FAR": 0.0065,
+    "FRR": 0.0042,
+    "genuineInconclusive": 0.0056,
+    "impostorInconclusive": 0.0081,
+    "nGenuine": 712,
+    "nImpostor": 13528
+   },
+   "8.0": {
+    "genuine": {
+     "match": 0.9972,
+     "inconclusive": 0.0014,
+     "mismatch": 0.0014
+    },
+    "impostor": {
+     "match": 0.0067,
+     "inconclusive": 0.0088,
+     "mismatch": 0.9845
+    },
+    "FAR": 0.0067,
+    "FRR": 0.0014,
+    "genuineInconclusive": 0.0014,
+    "impostorInconclusive": 0.0088,
+    "nGenuine": 712,
+    "nImpostor": 13528
+   }
+  },
+  "genuineScores": {
+   "n": 3560,
+   "mean": 0.6549,
+   "std": 0.1469,
+   "p1": 0.2735,
+   "p5": 0.3932,
+   "p25": 0.5574,
+   "p50": 0.672,
+   "p75": 0.7729,
+   "p95": 0.8562,
+   "p99": 0.8868
+  },
+  "impostorScores": {
+   "n": 67640,
+   "mean": 0.0852,
+   "std": 0.1013,
+   "p1": -0.1363,
+   "p5": -0.0693,
+   "p25": 0.0166,
+   "p50": 0.0771,
+   "p75": 0.1489,
+   "p95": 0.2648,
+   "p99": 0.3457
+  },
+  "mixtures": {
+   "sir0dB": {
+    "n": 80,
+    "targetScoreMedian": 0.473,
+    "otherScoreMedian": 0.4566,
+    "matchesCandidate": 0.675,
+    "matchesOtherVoice": 0.675
+   },
+   "sir6dB": {
+    "n": 80,
+    "targetScoreMedian": 0.6304,
+    "otherScoreMedian": 0.2685,
+    "matchesCandidate": 0.95,
+    "matchesOtherVoice": 0.35
+   }
+  }
+ },
+ {
+  "model": "campplus-zh-en-adv",
+  "dim": 192,
+  "loadSeconds": 2.22,
+  "peakMemoryMB": 280.8,
+  "realTimeFactor": 0.0199,
+  "latencyMsMedian": {
+   "1.5": 38.5,
+   "2.0": 45.9,
+   "3.0": 58.5,
+   "5.0": 88.8,
+   "8.0": 139.1
+  },
+  "embeddingFailures": 0,
+  "eer": 0.041,
+  "eerSameGender": 0.0572,
+  "eerByDuration": {
+   "1.5": 0.0604,
+   "2.0": 0.0492,
+   "3.0": 0.0335,
+   "5.0": 0.0323,
+   "8.0": 0.0267
+  },
+  "eerByCondition": {
+   "clean": 0.0055,
+   "noise_snr10": 0.009,
+   "noise_snr5": 0.0101,
+   "narrowband": 0.0484
+  },
+  "eerShortNoisy": 0.0169,
+  "thresholds": {
+   "same": 0.3759,
+   "different": 0.1795,
+   "calibration": "same: FAR 1% (all durations); different: FRR 1% (>= 3 s)"
+  },
+  "outcomes": {
+   "genuine": {
+    "match": 0.8576,
+    "inconclusive": 0.1419,
+    "mismatch": 0.0006
+   },
+   "impostor": {
+    "match": 0.0067,
+    "inconclusive": 0.4924,
+    "mismatch": 0.5009
+   },
+   "FAR": 0.0067,
+   "FRR": 0.0006,
+   "genuineInconclusive": 0.1419,
+   "impostorInconclusive": 0.4924,
+   "nGenuine": 3560,
+   "nImpostor": 67640
+  },
+  "outcomesByDuration": {
+   "1.5": {
+    "genuine": {
+     "match": 0.809,
+     "inconclusive": 0.191,
+     "mismatch": 0.0
+    },
+    "impostor": {
+     "match": 0.0038,
+     "inconclusive": 0.9962,
+     "mismatch": 0.0
+    },
+    "FAR": 0.0038,
+    "FRR": 0.0,
+    "genuineInconclusive": 0.191,
+    "impostorInconclusive": 0.9962,
+    "nGenuine": 712,
+    "nImpostor": 13528
+   },
+   "2.0": {
+    "genuine": {
+     "match": 0.8343,
+     "inconclusive": 0.1657,
+     "mismatch": 0.0
+    },
+    "impostor": {
+     "match": 0.0042,
+     "inconclusive": 0.9958,
+     "mismatch": 0.0
+    },
+    "FAR": 0.0042,
+    "FRR": 0.0,
+    "genuineInconclusive": 0.1657,
+    "impostorInconclusive": 0.9958,
+    "nGenuine": 712,
+    "nImpostor": 13528
+   },
+   "3.0": {
+    "genuine": {
+     "match": 0.8624,
+     "inconclusive": 0.1362,
+     "mismatch": 0.0014
+    },
+    "impostor": {
+     "match": 0.0071,
+     "inconclusive": 0.1455,
+     "mismatch": 0.8474
+    },
+    "FAR": 0.0071,
+    "FRR": 0.0014,
+    "genuineInconclusive": 0.1362,
+    "impostorInconclusive": 0.1455,
+    "nGenuine": 712,
+    "nImpostor": 13528
+   },
+   "5.0": {
+    "genuine": {
+     "match": 0.882,
+     "inconclusive": 0.1166,
+     "mismatch": 0.0014
+    },
+    "impostor": {
+     "match": 0.0093,
+     "inconclusive": 0.1626,
+     "mismatch": 0.8281
+    },
+    "FAR": 0.0093,
+    "FRR": 0.0014,
+    "genuineInconclusive": 0.1166,
+    "impostorInconclusive": 0.1626,
+    "nGenuine": 712,
+    "nImpostor": 13528
+   },
+   "8.0": {
+    "genuine": {
+     "match": 0.9003,
+     "inconclusive": 0.0997,
+     "mismatch": 0.0
+    },
+    "impostor": {
+     "match": 0.0088,
+     "inconclusive": 0.1621,
+     "mismatch": 0.8291
+    },
+    "FAR": 0.0088,
+    "FRR": 0.0,
+    "genuineInconclusive": 0.0997,
+    "impostorInconclusive": 0.1621,
+    "nGenuine": 712,
+    "nImpostor": 13528
+   }
+  },
+  "genuineScores": {
+   "n": 3560,
+   "mean": 0.6345,
+   "std": 0.1892,
+   "p1": 0.1883,
+   "p5": 0.2821,
+   "p25": 0.4863,
+   "p50": 0.6928,
+   "p75": 0.784,
+   "p95": 0.8615,
+   "p99": 0.901
+  },
+  "impostorScores": {
+   "n": 67640,
+   "mean": 0.0746,
+   "std": 0.1034,
+   "p1": -0.1451,
+   "p5": -0.0812,
+   "p25": 0.0037,
+   "p50": 0.0673,
+   "p75": 0.1381,
+   "p95": 0.2552,
+   "p99": 0.353
+  },
+  "mixtures": {
+   "sir0dB": {
+    "n": 80,
+    "targetScoreMedian": 0.5058,
+    "otherScoreMedian": 0.4756,
+    "matchesCandidate": 0.6375,
+    "matchesOtherVoice": 0.6625
+   },
+   "sir6dB": {
+    "n": 80,
+    "targetScoreMedian": 0.7601,
+    "otherScoreMedian": 0.1325,
+    "matchesCandidate": 1.0,
+    "matchesOtherVoice": 0.0625
+   }
+  }
+ },
+ {
+  "model": "eres2netv2-zh-200k",
+  "dim": 192,
+  "loadSeconds": 2.06,
+  "peakMemoryMB": 1008.0,
+  "realTimeFactor": 0.122,
+  "latencyMsMedian": {
+   "1.5": 151.8,
+   "2.0": 205.8,
+   "3.0": 329.4,
+   "5.0": 596.2,
+   "8.0": 1043.6
+  },
+  "embeddingFailures": 0,
+  "eer": 0.1629,
+  "eerSameGender": 0.2022,
+  "eerByDuration": {
+   "1.5": 0.1728,
+   "2.0": 0.1699,
+   "3.0": 0.1615,
+   "5.0": 0.1643,
+   "8.0": 0.1601
+  },
+  "eerByCondition": {
+   "clean": 0.0236,
+   "noise_snr10": 0.0382,
+   "noise_snr5": 0.0561,
+   "narrowband": 0.136
+  },
+  "eerShortNoisy": 0.0758,
+  "thresholds": {
+   "same": 0.6132,
+   "different": 0.3178,
+   "calibration": "same: FAR 1% (all durations); different: FRR 1% (>= 3 s)"
+  },
+  "outcomes": {
+   "genuine": {
+    "match": 0.711,
+    "inconclusive": 0.2871,
+    "mismatch": 0.002
+   },
+   "impostor": {
+    "match": 0.0162,
+    "inconclusive": 0.8079,
+    "mismatch": 0.176
+   },
+   "FAR": 0.0162,
+   "FRR": 0.002,
+   "genuineInconclusive": 0.2871,
+   "impostorInconclusive": 0.8079,
+   "nGenuine": 3560,
+   "nImpostor": 67640
+  },
+  "outcomesByDuration": {
+   "1.5": {
+    "genuine": {
+     "match": 0.6334,
+     "inconclusive": 0.3666,
+     "mismatch": 0.0
+    },
+    "impostor": {
+     "match": 0.0062,
+     "inconclusive": 0.9938,
+     "mismatch": 0.0
+    },
+    "FAR": 0.0062,
+    "FRR": 0.0,
+    "genuineInconclusive": 0.3666,
+    "impostorInconclusive": 0.9938,
+    "nGenuine": 712,
+    "nImpostor": 13528
+   },
+   "2.0": {
+    "genuine": {
+     "match": 0.6812,
+     "inconclusive": 0.3188,
+     "mismatch": 0.0
+    },
+    "impostor": {
+     "match": 0.0076,
+     "inconclusive": 0.9924,
+     "mismatch": 0.0
+    },
+    "FAR": 0.0076,
+    "FRR": 0.0,
+    "genuineInconclusive": 0.3188,
+    "impostorInconclusive": 0.9924,
+    "nGenuine": 712,
+    "nImpostor": 13528
+   },
+   "3.0": {
+    "genuine": {
+     "match": 0.736,
+     "inconclusive": 0.2556,
+     "mismatch": 0.0084
+    },
+    "impostor": {
+     "match": 0.0156,
+     "inconclusive": 0.6328,
+     "mismatch": 0.3516
+    },
+    "FAR": 0.0156,
+    "FRR": 0.0084,
+    "genuineInconclusive": 0.2556,
+    "impostorInconclusive": 0.6328,
+    "nGenuine": 712,
+    "nImpostor": 13528
+   },
+   "5.0": {
+    "genuine": {
+     "match": 0.7486,
+     "inconclusive": 0.25,
+     "mismatch": 0.0014
+    },
+    "impostor": {
+     "match": 0.0221,
+     "inconclusive": 0.696,
+     "mismatch": 0.2819
+    },
+    "FAR": 0.0221,
+    "FRR": 0.0014,
+    "genuineInconclusive": 0.25,
+    "impostorInconclusive": 0.696,
+    "nGenuine": 712,
+    "nImpostor": 13528
+   },
+   "8.0": {
+    "genuine": {
+     "match": 0.7556,
+     "inconclusive": 0.2444,
+     "mismatch": 0.0
+    },
+    "impostor": {
+     "match": 0.0294,
+     "inconclusive": 0.7243,
+     "mismatch": 0.2463
+    },
+    "FAR": 0.0294,
+    "FRR": 0.0,
+    "genuineInconclusive": 0.2444,
+    "impostorInconclusive": 0.7243,
+    "nGenuine": 712,
+    "nImpostor": 13528
+   }
+  },
+  "genuineScores": {
+   "n": 3560,
+   "mean": 0.7025,
+   "std": 0.1725,
+   "p1": 0.3073,
+   "p5": 0.3811,
+   "p25": 0.5617,
+   "p50": 0.7615,
+   "p75": 0.8407,
+   "p95": 0.9029,
+   "p99": 0.9338
+  },
+  "impostorScores": {
+   "n": 67640,
+   "mean": 0.3599,
+   "std": 0.1215,
+   "p1": 0.0824,
+   "p5": 0.1574,
+   "p25": 0.2782,
+   "p50": 0.3597,
+   "p75": 0.4416,
+   "p95": 0.5646,
+   "p99": 0.6292
+  },
+  "mixtures": {
+   "sir0dB": {
+    "n": 80,
+    "targetScoreMedian": 0.6586,
+    "otherScoreMedian": 0.6505,
+    "matchesCandidate": 0.675,
+    "matchesOtherVoice": 0.6375
+   },
+   "sir6dB": {
+    "n": 80,
+    "targetScoreMedian": 0.7678,
+    "otherScoreMedian": 0.5519,
+    "matchesCandidate": 0.95,
+    "matchesOtherVoice": 0.275
+   }
+  }
+ },
+ {
+  "model": "redimnet2-b3-vox2",
+  "dim": 192,
+  "loadSeconds": 4.12,
+  "peakMemoryMB": 994.3,
+  "realTimeFactor": 0.1739,
+  "latencyMsMedian": {
+   "1.5": 241.6,
+   "2.0": 282.4,
+   "3.0": 430.6,
+   "5.0": 721.5,
+   "8.0": 1182.0
+  },
+  "embeddingFailures": 0,
+  "eer": 0.0197,
+  "eerSameGender": 0.025,
+  "eerByDuration": {
+   "1.5": 0.0337,
+   "2.0": 0.0228,
+   "3.0": 0.0098,
+   "5.0": 0.0078,
+   "8.0": 0.0056
+  },
+  "eerByCondition": {
+   "clean": 0.0045,
+   "noise_snr10": 0.0112,
+   "noise_snr5": 0.0137,
+   "narrowband": 0.0322
+  },
+  "eerShortNoisy": 0.0197,
+  "thresholds": {
+   "same": 0.3291,
+   "different": 0.311,
+   "calibration": "same: FAR 1% (all durations); different: FRR 1% (>= 3 s)"
+  },
+  "outcomes": {
+   "genuine": {
+    "match": 0.9784,
+    "inconclusive": 0.0208,
+    "mismatch": 0.0008
+   },
+   "impostor": {
+    "match": 0.0165,
+    "inconclusive": 0.4006,
+    "mismatch": 0.5829
+   },
+   "FAR": 0.0165,
+   "FRR": 0.0008,
+   "genuineInconclusive": 0.0208,
+   "impostorInconclusive": 0.4006,
+   "nGenuine": 3560,
+   "nImpostor": 67640
+  },
+  "outcomesByDuration": {
+   "1.5": {
+    "genuine": {
+     "match": 0.9326,
+     "inconclusive": 0.0674,
+     "mismatch": 0.0
+    },
+    "impostor": {
+     "match": 0.0104,
+     "inconclusive": 0.9896,
+     "mismatch": 0.0
+    },
+    "FAR": 0.0104,
+    "FRR": 0.0,
+    "genuineInconclusive": 0.0674,
+    "impostorInconclusive": 0.9896,
+    "nGenuine": 712,
+    "nImpostor": 13528
+   },
+   "2.0": {
+    "genuine": {
+     "match": 0.9677,
+     "inconclusive": 0.0323,
+     "mismatch": 0.0
+    },
+    "impostor": {
+     "match": 0.0124,
+     "inconclusive": 0.9876,
+     "mismatch": 0.0
+    },
+    "FAR": 0.0124,
+    "FRR": 0.0,
+    "genuineInconclusive": 0.0323,
+    "impostorInconclusive": 0.9876,
+    "nGenuine": 712,
+    "nImpostor": 13528
+   },
+   "3.0": {
+    "genuine": {
+     "match": 0.9944,
+     "inconclusive": 0.0014,
+     "mismatch": 0.0042
+    },
+    "impostor": {
+     "match": 0.0167,
+     "inconclusive": 0.0069,
+     "mismatch": 0.9763
+    },
+    "FAR": 0.0167,
+    "FRR": 0.0042,
+    "genuineInconclusive": 0.0014,
+    "impostorInconclusive": 0.0069,
+    "nGenuine": 712,
+    "nImpostor": 13528
+   },
+   "5.0": {
+    "genuine": {
+     "match": 0.9972,
+     "inconclusive": 0.0028,
+     "mismatch": 0.0
+    },
+    "impostor": {
+     "match": 0.0211,
+     "inconclusive": 0.0081,
+     "mismatch": 0.9707
+    },
+    "FAR": 0.0211,
+    "FRR": 0.0,
+    "genuineInconclusive": 0.0028,
+    "impostorInconclusive": 0.0081,
+    "nGenuine": 712,
+    "nImpostor": 13528
+   },
+   "8.0": {
+    "genuine": {
+     "match": 1.0,
+     "inconclusive": 0.0,
+     "mismatch": 0.0
+    },
+    "impostor": {
+     "match": 0.0217,
+     "inconclusive": 0.0109,
+     "mismatch": 0.9675
+    },
+    "FAR": 0.0217,
+    "FRR": 0.0,
+    "genuineInconclusive": 0.0,
+    "impostorInconclusive": 0.0109,
+    "nGenuine": 712,
+    "nImpostor": 13528
+   }
+  },
+  "genuineScores": {
+   "n": 3560,
+   "mean": 0.6553,
+   "std": 0.1452,
+   "p1": 0.2762,
+   "p5": 0.3951,
+   "p25": 0.561,
+   "p50": 0.6706,
+   "p75": 0.7723,
+   "p95": 0.8566,
+   "p99": 0.8858
+  },
+  "impostorScores": {
+   "n": 67640,
+   "mean": 0.0788,
+   "std": 0.1102,
+   "p1": -0.1613,
+   "p5": -0.0949,
+   "p25": 0.0029,
+   "p50": 0.0726,
+   "p75": 0.1508,
+   "p95": 0.2699,
+   "p99": 0.3524
+  },
+  "mixtures": {
+   "sir0dB": {
+    "n": 80,
+    "targetScoreMedian": 0.4405,
+    "otherScoreMedian": 0.4387,
+    "matchesCandidate": 0.5875,
+    "matchesOtherVoice": 0.5875
+   },
+   "sir6dB": {
+    "n": 80,
+    "targetScoreMedian": 0.7253,
+    "otherScoreMedian": 0.1428,
+    "matchesCandidate": 0.95,
+    "matchesOtherVoice": 0.1
+   }
+  }
+ },
+ {
+  "model": "ecapa-speechbrain",
+  "dim": 192,
+  "loadSeconds": 5.14,
+  "peakMemoryMB": 1001.4,
+  "realTimeFactor": 0.1931,
+  "latencyMsMedian": {
+   "1.5": 365.0,
+   "2.0": 398.2,
+   "3.0": 532.6,
+   "5.0": 815.8,
+   "8.0": 1254.2
+  },
+  "embeddingFailures": 0,
+  "eer": 0.0385,
+  "eerSameGender": 0.0525,
+  "eerByDuration": {
+   "1.5": 0.0562,
+   "2.0": 0.0492,
+   "3.0": 0.0269,
+   "5.0": 0.0225,
+   "8.0": 0.0123
+  },
+  "eerByCondition": {
+   "clean": 0.0079,
+   "noise_snr10": 0.0175,
+   "noise_snr5": 0.0213,
+   "narrowband": 0.0552
+  },
+  "eerShortNoisy": 0.0309,
+  "thresholds": {
+   "same": 0.3075,
+   "different": 0.2879,
+   "calibration": "same: FAR 1% (all durations); different: FRR 1% (>= 3 s)"
+  },
+  "outcomes": {
+   "genuine": {
+    "match": 0.9205,
+    "inconclusive": 0.0635,
+    "mismatch": 0.016
+   },
+   "impostor": {
+    "match": 0.0098,
+    "inconclusive": 0.4021,
+    "mismatch": 0.5881
+   },
+   "FAR": 0.0098,
+   "FRR": 0.016,
+   "genuineInconclusive": 0.0635,
+   "impostorInconclusive": 0.4021,
+   "nGenuine": 3560,
+   "nImpostor": 67640
+  },
+  "outcomesByDuration": {
+   "1.5": {
+    "genuine": {
+     "match": 0.8188,
+     "inconclusive": 0.1812,
+     "mismatch": 0.0
+    },
+    "impostor": {
+     "match": 0.0059,
+     "inconclusive": 0.9941,
+     "mismatch": 0.0
+    },
+    "FAR": 0.0059,
+    "FRR": 0.0,
+    "genuineInconclusive": 0.1812,
+    "impostorInconclusive": 0.9941,
+    "nGenuine": 712,
+    "nImpostor": 13528
+   },
+   "2.0": {
+    "genuine": {
+     "match": 0.8764,
+     "inconclusive": 0.1236,
+     "mismatch": 0.0
+    },
+    "impostor": {
+     "match": 0.0055,
+     "inconclusive": 0.9945,
+     "mismatch": 0.0
+    },
+    "FAR": 0.0055,
+    "FRR": 0.0,
+    "genuineInconclusive": 0.1236,
+    "impostorInconclusive": 0.9945,
+    "nGenuine": 712,
+    "nImpostor": 13528
+   },
+   "3.0": {
+    "genuine": {
+     "match": 0.9452,
+     "inconclusive": 0.007,
+     "mismatch": 0.0478
+    },
+    "impostor": {
+     "match": 0.0087,
+     "inconclusive": 0.0065,
+     "mismatch": 0.9848
+    },
+    "FAR": 0.0087,
+    "FRR": 0.0478,
+    "genuineInconclusive": 0.007,
+    "impostorInconclusive": 0.0065,
+    "nGenuine": 712,
+    "nImpostor": 13528
+   },
+   "5.0": {
+    "genuine": {
+     "match": 0.9719,
+     "inconclusive": 0.0056,
+     "mismatch": 0.0225
+    },
+    "impostor": {
+     "match": 0.0129,
+     "inconclusive": 0.0081,
+     "mismatch": 0.9791
+    },
+    "FAR": 0.0129,
+    "FRR": 0.0225,
+    "genuineInconclusive": 0.0056,
+    "impostorInconclusive": 0.0081,
+    "nGenuine": 712,
+    "nImpostor": 13528
+   },
+   "8.0": {
+    "genuine": {
+     "match": 0.9902,
+     "inconclusive": 0.0,
+     "mismatch": 0.0098
+    },
+    "impostor": {
+     "match": 0.016,
+     "inconclusive": 0.0072,
+     "mismatch": 0.9768
+    },
+    "FAR": 0.016,
+    "FRR": 0.0098,
+    "genuineInconclusive": 0.0,
+    "impostorInconclusive": 0.0072,
+    "nGenuine": 712,
+    "nImpostor": 13528
+   }
+  },
+  "genuineScores": {
+   "n": 3560,
+   "mean": 0.5851,
+   "std": 0.1778,
+   "p1": 0.1516,
+   "p5": 0.2617,
+   "p25": 0.4634,
+   "p50": 0.6076,
+   "p75": 0.7283,
+   "p95": 0.8303,
+   "p99": 0.866
+  },
+  "impostorScores": {
+   "n": 67640,
+   "mean": 0.0664,
+   "std": 0.0921,
+   "p1": -0.1382,
+   "p5": -0.0774,
+   "p25": 0.0056,
+   "p50": 0.0615,
+   "p75": 0.122,
+   "p95": 0.2288,
+   "p99": 0.3065
+  },
+  "mixtures": {
+   "sir0dB": {
+    "n": 80,
+    "targetScoreMedian": 0.3809,
+    "otherScoreMedian": 0.37,
+    "matchesCandidate": 0.6625,
+    "matchesOtherVoice": 0.6
+   },
+   "sir6dB": {
+    "n": 80,
+    "targetScoreMedian": 0.6041,
+    "otherScoreMedian": 0.1444,
+    "matchesCandidate": 0.925,
+    "matchesOtherVoice": 0.25
+   }
+  }
+ }
+]

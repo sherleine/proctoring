@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Form, HTTPException, Query, Request, UploadFile
+from starlette.concurrency import run_in_threadpool
 
 from app.core.errors import (AudioToolMissingError, InvalidAudioError, PermanentEventError, ServiceUnavailableError,
                              TransientEventError)
@@ -17,7 +18,8 @@ async def enrollment_status(request: Request, emailid: str = Query(..., min_leng
     if not examid.strip():
         raise HTTPException(422, "examid must not be blank")
     try:
-        return VoiceVerifyService.enrollment_status(request.app.state.runtime, examid.strip(), emailid.strip())
+        return await run_in_threadpool(VoiceVerifyService.enrollment_status, request.app.state.runtime,
+                                       examid.strip(), emailid.strip())  # Redis call: off the event loop
     except ServiceUnavailableError as exc:
         raise HTTPException(503, str(exc)) from exc
 
@@ -33,7 +35,10 @@ async def _run(operation, request: Request, emailid: str, examid: str, voice: Up
     if not raw:  # bad input is reported before model availability (503)
         raise HTTPException(400, "voice file is empty")
     try:
-        return operation(request.app.state.runtime, examid.strip(), emailid, raw, voice.filename or "upload")
+        # Seconds of model work (VAD, diarization, embeddings) and blocking Redis calls: run in a worker thread, so
+        # the server keeps answering other candidates, /health and /voice/enrollment meanwhile.
+        return await run_in_threadpool(operation, request.app.state.runtime, examid.strip(), emailid, raw,
+                                       voice.filename or "upload")
     except InvalidAudioError as exc:
         raise HTTPException(400, str(exc))
     except PermanentEventError as exc:  # the upload decoded to something that is not usable audio

@@ -50,7 +50,9 @@ $FrontendPort = Get-Port "FRONTEND_PORT" 5173
 $BackendDir = Join-Path $Root "backend"
 $BackendProject = Join-Path $BackendDir "src/Proctoring.Api"
 $AiDir = Join-Path $Root "ai-service"
-$AiPython = Join-Path $AiDir ".venv/Scripts/python.exe"
+# The GPU environment (requirements-gpu.txt, CUDA PyTorch) is used when it exists; otherwise the CPU one.
+$AiPython = Join-Path $AiDir ".venv-gpu/Scripts/python.exe"
+if (-not (Test-Path $AiPython)) { $AiPython = Join-Path $AiDir ".venv/Scripts/python.exe" }
 $FrontendDir = Join-Path $Root "frontend"
 # The backend resolves its relative AUDIO_STORE_PATH (default data/audio) against its project folder; the AI service
 # must read the same folder.

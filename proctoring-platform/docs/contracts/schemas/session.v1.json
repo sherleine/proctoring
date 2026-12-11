@@ -71,8 +71,8 @@
         },
         "maxEventSeconds": {
           "type": "number",
-          "minimum": 2,
-          "maximum": 30
+          "minimum": 0,
+          "description": "Longest clip before it is split into parts. 0: no limit - one clip per stretch of speech, ended only by silence. Otherwise at least 2."
         },
         "splitOverlapSeconds": {
           "type": "number",

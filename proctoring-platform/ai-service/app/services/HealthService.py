@@ -22,6 +22,9 @@ def readiness(runtime) -> tuple[bool, dict]:
         "models": {"vad": runtime.vad.model_id,
                    "speaker": runtime.speaker.model_id if runtime.speaker else None,
                    "diarization": runtime.diarizer.model_id if runtime.diarizer else None},
+        # where each model runs (diarization: "cuda" or "cpu" once loaded, per AI_DEVICE)
+        "devices": {"vad": "cpu", "speaker": "cpu",
+                    "diarization": getattr(runtime.diarizer, "device", None) if runtime.diarizer else None},
     }
     if runtime.model_error:
         body["reason"] = runtime.model_error
