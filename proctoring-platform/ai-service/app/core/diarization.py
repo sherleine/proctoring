@@ -14,7 +14,6 @@ from app.utils.audio_utils import SAMPLE_RATE, slice_spans
 log = logging.getLogger(__name__)
 GRID_SECONDS = 0.01  # every speech mask is built on this 10 ms grid
 
-
 @dataclass(frozen=True)
 class DiarizationConfig:
     model: str = "models/diarization-3.1.yaml"
@@ -31,7 +30,6 @@ class DiarizationConfig:
     link_agreement: float = 0.5       # stitch two windows' local speakers when their shared-time activity agrees this much (IoU)
     min_link_seconds: float = 0.3     # ... and both are active for at least this long in the shared time
 
-
 @dataclass
 class SpeakerInfo:
     label: str
@@ -44,7 +42,6 @@ class SpeakerInfo:
         return {"speaker": self.label, "speechSeconds": round(self.speech_seconds, 2),
                 "exclusiveSeconds": round(self.exclusive_seconds, 2),
                 "rmsDbfs": None if self.rms_dbfs is None else round(self.rms_dbfs, 1)}
-
 
 @dataclass
 class DiarizationResult:
@@ -66,7 +63,6 @@ class DiarizationResult:
     @property
     def overlap_seconds(self) -> float:
         return round(sum(e - s for s, e in self.overlaps), 3)
-
 
 class DiarizationModel:
     def __init__(self, config: DiarizationConfig, token: str | None = None):
@@ -258,17 +254,14 @@ class DiarizationModel:
         return DiarizationResult(turns=turns, overlaps=overlaps, speakers=speakers,
                                  speech_segments=_segments(any_speech, duration, cfg))
 
-
 def _grid_size(duration: float) -> int:
     return max(1, int(np.ceil(duration / GRID_SECONDS)))
-
 
 def _mask(spans, n_grid: int) -> np.ndarray:
     mask = np.zeros(n_grid, dtype=bool)
     for s, e in spans:
         mask[max(0, int(s / GRID_SECONDS)):min(n_grid, int(np.ceil(e / GRID_SECONDS)))] = True
     return mask
-
 
 def _segments(mask: np.ndarray, duration: float, cfg: DiarizationConfig) -> list[tuple[float, float]]:
     out: list[list[float]] = []
@@ -280,7 +273,6 @@ def _segments(mask: np.ndarray, duration: float, cfg: DiarizationConfig) -> list
         else:
             out.append([start, end])
     return [(round(s, 3), round(e, 3)) for s, e in out if e - s >= cfg.min_turn_seconds]
-
 
 def _speaker_info(label: str, mask: np.ndarray, exclusive: list[tuple[float, float]],
                   samples: np.ndarray) -> SpeakerInfo:
