@@ -1,4 +1,3 @@
-
 import type { EventStatusResponse, Problem, Session } from "../types/contracts";
 
 export class ApiError extends Error {
@@ -10,7 +9,6 @@ export class ApiError extends Error {
     super(message);
   }
 
-  
   get retryable(): boolean {
     return this.status === 0 || this.status === 408 || this.status === 429 || this.status >= 500;
   }
@@ -35,10 +33,6 @@ export class ApiClient {
     return this.json<Session>("POST", `/api/v1/sessions/${sessionId}/end`, token);
   }
 
-  
-   
-   
-   
   async uploadEvent(sessionId: string, token: string, metadataJson: string, wav: Blob): Promise<{ status: number; event: EventStatusResponse }> {
     const form = new FormData();
     form.append("metadata", new Blob([metadataJson], { type: "application/json" }));
@@ -58,7 +52,6 @@ export class ApiClient {
     return (await this.json<{ items: EventStatusResponse[] }>("GET", `/api/v1/sessions/${sessionId}/events`, token)).items;
   }
 
-  
   openUpdates(sessionId: string, token: string, lastEventId: string | null, signal: AbortSignal): Promise<Response> {
     const headers: Record<string, string> = { Accept: "text/event-stream" };
     if (lastEventId !== null) headers["Last-Event-ID"] = lastEventId;
